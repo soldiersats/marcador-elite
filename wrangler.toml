@@ -1,0 +1,3 @@
+name = "exact-score-ai-api"
+main = "worker/worker.js"
+compatibility_date = "2026-11-27"

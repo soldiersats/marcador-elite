@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' }
+def workerBaseUrl = System.getenv("WORKER_BASE_URL") ?: ""
+android {
+ namespace 'com.exactscoreai.app'
+ compileSdk 35
+ defaultConfig {
+  applicationId 'com.exactscoreai.app'
+  minSdk 23
+  targetSdk 35
+  versionCode 1
+  versionName '1.0'
+  buildConfigField "String", "WORKER_BASE_URL", "\"${workerBaseUrl}\""
+ }
+ buildFeatures { buildConfig true }
+ compileOptions {
+  sourceCompatibility JavaVersion.VERSION_17
+  targetCompatibility JavaVersion.VERSION_17
+ }
+}

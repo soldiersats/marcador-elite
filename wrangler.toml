@@ -1,3 +1,3 @@
-name = "exact-score-ai-api"
+name = "marcador-elite"
 main = "worker/worker.js"
 compatibility_date = "2026-11-27"

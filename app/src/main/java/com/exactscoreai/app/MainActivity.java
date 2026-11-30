@@ -1,4 +1,4 @@
-package com.exactscoreai.app;
+package com.marcadorelite.app;
 import android.app.Activity; import android.os.Bundle; import android.graphics.Typeface; import android.widget.*; import org.json.*; import java.net.*; import java.text.*; import java.util.*; import java.util.concurrent.*;
 public class MainActivity extends Activity {
  private LinearLayout matches; private TextView status; private final ExecutorService executor=Executors.newSingleThreadExecutor();

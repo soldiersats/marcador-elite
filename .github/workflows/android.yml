@@ -1,4 +1,4 @@
-name: Build marcador-elite APK
+name: marcador-elite
 on:
   workflow_dispatch:
   push:
@@ -17,12 +17,11 @@ jobs:
       - uses: gradle/gradle-build-action@v3
         with:
           gradle-version: '8.9'
-      - name: Build marcador-elite  APK
+      - name: marcador-elite
         env:
           WORKER_BASE_URL: ${{ secrets.WORKER_BASE_URL }}
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: marcador-elite-apk
+          name: marcador-elite
           path: app/build/outputs/apk/debug/app-debug.apk
-          

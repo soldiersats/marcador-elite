@@ -1,6 +1,6 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#101713" android:fillViewport="true">
  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp">
-  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="MARCADOR ÉLITE" android:textColor="#FFFFFF" android:textSize="27sp" android:textStyle="bold"/>
+  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="marcador-elite" android:textColor="#FFFFFF" android:textSize="27sp" android:textStyle="bold"/>
   <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Pronósticos HT + FT · Antes del partido" android:textColor="#A9B9AE" android:textSize="13sp" android:layout_marginTop="5dp"/>
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="22dp">
    <TextView android:id="@+id/dateLabel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold"/>

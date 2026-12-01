@@ -13,6 +13,7 @@
 
 const VERSION = "5.0 CSV";
 const FDCO = "https://www.football-data.co.uk/mmz4281";
+const FDCO_NEW = "https://www.football-data.co.uk/new";
 const API = "https://v3.football.api-sports.io";
 const TZ = "Europe/Berlin";
 const MAX_GOALS = 7;
@@ -62,6 +63,9 @@ const LEAGUES = [
 ];
 
 const BY_API = new Map(LEAGUES.map(l => [l.api, l]));
+
+/* Ligas que viven en /new/ y no en /mmz4281/ */
+const NEW_LEAGUES = new Set(["ARG", "AUT", "BRA", "CHN", "DNK", "FIN", "IRL", "JPN", "MEX", "NOR", "POL", "ROU", "RUS", "SWE", "SWZ", "USA"]);
 
 /* ---------------- Alias API-Football -> football-data.co.uk ---------------- */
 
@@ -205,12 +209,30 @@ async function fetchCsv(url) {
     return txt;
   }
 
-  const res = await fetch(url, { cf: { cacheTtl: 43200, cacheEverything: true } });
-  if (!res.ok) {
+  const headers = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept": "text/csv,text/plain,*/*"
+  };
+
+  let txt = null;
+
+  try {
+    const res = await fetch(url, { headers, cf: { cacheTtl: 43200, cacheEverything: true } });
+    if (res.ok) txt = await res.text();
+  } catch (_) {}
+
+  if (!txt || txt.length < 50) {
+    try {
+      const res = await fetch(url.replace(/^https:/, "http:"), { headers, cf: { cacheTtl: 43200, cacheEverything: true } });
+      if (res.ok) txt = await res.text();
+    } catch (_) {}
+  }
+
+  if (!txt || txt.length < 50) {
     memCache.set(url, null);
     return null;
   }
-  const txt = await res.text();
+
   memCache.set(url, txt);
   return txt;
 }
@@ -246,17 +268,13 @@ function normalizeRows(raw) {
 }
 
 async function loadLeague(code, date) {
-  const sc = seasonCode(date);
-  const cal = String(date.getUTCFullYear());
-  const urls = [`${FDCO}/${sc}/${code}.csv`, `${FDCO}/${cal}/${code}.csv`];
-  for (const u of urls) {
-    const txt = await fetchCsv(u);
-    if (txt) {
-      const rows = normalizeRows(parseCsv(txt));
-      if (rows.length) return rows;
-    }
-  }
-  return [];
+  const url = NEW_LEAGUES.has(code)
+    ? `${FDCO_NEW}/${code}.csv`
+    : `${FDCO}/${seasonCode(date)}/${code}.csv`;
+
+  const txt = await fetchCsv(url);
+  if (!txt) return [];
+  return normalizeRows(parseCsv(txt));
 }
 
 /* ---------------- Modelo Poisson ---------------- */
@@ -452,7 +470,7 @@ async function todayRoute(url, env) {
   const found = fixtures.length;
 
   const selected = fixtures.filter(f => BY_API.has(f.league?.id));
-  const cache = new Map();
+  const csvCache = new Map();
   const matches = [];
 
   for (const f of selected) {
@@ -460,8 +478,8 @@ async function todayRoute(url, env) {
     const homeApi = f.teams?.home?.name || "";
     const awayApi = f.teams?.away?.name || "";
 
-    if (!cache.has(league.code)) cache.set(league.code, await loadLeague(league.code, date));
-    const rows = cache.get(league.code);
+    if (!csvCache.has(league.code)) csvCache.set(league.code, await loadLeague(league.code, date));
+    const rows = csvCache.get(league.code);
 
     const home = resolveTeam(homeApi);
     const away = resolveTeam(awayApi);
@@ -532,7 +550,7 @@ async function predictRoute(url, env) {
     };
   }
 
-  const date = new Date(f.fixture.date);
+  const date = new Date(f.fixture?.date || Date.now());
   const rows = await loadLeague(league.code, date);
   const home = resolveTeam(f.teams?.home?.name || "");
   const away = resolveTeam(f.teams?.away?.name || "");

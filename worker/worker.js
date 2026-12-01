@@ -244,9 +244,9 @@ function parseCsv(text) {
   const rows = [];
   for (let i = 1; i < lines.length; i++) {
     const parts = lines[i].split(",");
-    if (parts.length < head.length) continue;
+    if (parts.length < 4) continue;
     const o = {};
-    for (let j = 0; j < head.length; j++) o[head[j]] = parts[j].trim();
+    for (let j = 0; j < head.length; j++) o[head[j]] = parts[j] === undefined ? "" : parts[j].trim();
     rows.push(o);
   }
   return rows;
@@ -259,9 +259,13 @@ function normalizeRows(raw) {
   for (const r of raw) {
     const home = isNew ? r.Home : r.HomeTeam;
     const away = isNew ? r.Away : r.AwayTeam;
-    const fthg = Number(isNew ? r.HG : r.FTHG);
-    const ftag = Number(isNew ? r.AG : r.FTAG);
-    if (!home || !away || !Number.isFinite(fthg) || !Number.isFinite(ftag)) continue;
+    const rawH = isNew ? r.HG : r.FTHG;
+    const rawA = isNew ? r.AG : r.FTAG;
+    if (!home || !away) continue;
+    if (rawH === undefined || rawH === "" || rawA === undefined || rawA === "") continue;
+    const fthg = Number(rawH);
+    const ftag = Number(rawA);
+    if (!Number.isFinite(fthg) || !Number.isFinite(ftag)) continue;
     out.push({ home, away, fthg, ftag });
   }
   return out;

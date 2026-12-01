@@ -1,18 +1,14 @@
-```js
 /**
  * MARCADOR ÉLITE — Worker 5.0 CSV
- * ------------------------------------------------------------------
  * Estadísticas: football-data.co.uk (CSV público, sin clave, sin cuota)
  * Calendario:   API-Football /fixtures (1 petición por día)
  *
- * Rutas:
- *   GET /health
- *   GET /api/leagues
- *   GET /api/today?date=YYYY-MM-DD
- *   GET /api/predict?fixture=<id>
+ * GET /health
+ * GET /api/leagues
+ * GET /api/today?date=YYYY-MM-DD
+ * GET /api/predict?fixture=<id>
  *
  * Secretos requeridos: APISPORTS_KEY
- * ------------------------------------------------------------------
  */
 
 const VERSION = "5.0 CSV";
@@ -21,9 +17,7 @@ const API = "https://v3.football.api-sports.io";
 const TZ = "Europe/Berlin";
 const MAX_GOALS = 7;
 
-/* ------------------------------------------------------------------ */
-/* Ligas cubiertas por football-data.co.uk                             */
-/* ------------------------------------------------------------------ */
+/* ---------------- Ligas cubiertas ---------------- */
 
 const LEAGUES = [
   { code: "E0",  api: 39,  name: "Premier League",        country: "England" },
@@ -69,238 +63,96 @@ const LEAGUES = [
 const BY_API = new Map(LEAGUES.map(l => [l.api, l]));
 const BY_CODE = new Map(LEAGUES.map(l => [l.code, l]));
 
-/* ------------------------------------------------------------------ */
-/* Alias de equipos: nombre API-Football -> nombre football-data.co.uk */
-/* ------------------------------------------------------------------ */
+/* ---------------- Alias API-Football -> football-data.co.uk ---------------- */
 
 const ALIASES = {
-  "manchester united": "Man United",
-  "manchester city": "Man City",
-  "newcastle": "Newcastle",
-  "newcastle united": "Newcastle",
-  "nottingham forest": "Nott'm Forest",
-  "tottenham": "Tottenham",
-  "wolverhampton wanderers": "Wolves",
-  "wolves": "Wolves",
-  "west ham": "West Ham",
-  "west ham united": "West Ham",
-  "brighton": "Brighton",
-  "brighton & hove albion": "Brighton",
-  "sheffield united": "Sheffield United",
-  "sheffield wednesday": "Sheffield Weds",
-  "queens park rangers": "QPR",
-  "west bromwich albion": "West Brom",
-  "west brom": "West Brom",
-  "stoke": "Stoke",
-  "stoke city": "Stoke",
-  "swansea": "Swansea",
-  "swansea city": "Swansea",
-  "hull": "Hull",
-  "hull city": "Hull",
-  "cardiff": "Cardiff",
-  "cardiff city": "Cardiff",
-  "leeds": "Leeds",
-  "leeds united": "Leeds",
-  "norwich": "Norwich",
-  "norwich city": "Norwich",
-  "ipswich": "Ipswich",
-  "ipswich town": "Ipswich",
-  "blackburn": "Blackburn",
-  "blackburn rovers": "Blackburn",
-  "bolton": "Bolton",
-  "bolton wanderers": "Bolton",
-  "preston": "Preston",
-  "preston north end": "Preston",
-  "millwall": "Millwall",
-  "middlesbrough": "Middlesbrough",
-  "coventry": "Coventry",
-  "coventry city": "Coventry",
-  "liverpool": "Liverpool",
-  "everton": "Everton",
-  "arsenal": "Arsenal",
-  "chelsea": "Chelsea",
-  "aston villa": "Aston Villa",
-  "crystal palace": "Crystal Palace",
-  "bournemouth": "Bournemouth",
-  "afc bournemouth": "Bournemouth",
-  "burnley": "Burnley",
-  "sunderland": "Sunderland",
-  "fulham": "Fulham",
-  "brentford": "Brentford",
-  "luton": "Luton",
-  "luton town": "Luton",
-  "birmingham": "Birmingham",
-  "birmingham city": "Birmingham",
-  "derby": "Derby",
-  "derby county": "Derby",
-  "portsmouth": "Portsmouth",
-  "southampton": "Southampton",
-  "watford": "Watford",
-  "reading": "Reading",
-  "wigan": "Wigan",
-  "wigan athletic": "Wigan",
-  "barnsley": "Barnsley",
-  "rotherham": "Rotherham",
-  "rotherham united": "Rotherham",
-  "doncaster": "Doncaster",
-  "doncaster rovers": "Doncaster",
-  "tranmere": "Tranmere",
-  "tranmere rovers": "Tranmere",
-  "bristol city": "Bristol City",
-  "bristol rovers": "Bristol Rovers",
-  "peterborough": "Peterborough",
-  "peterborough united": "Peterborough",
-  "oxford": "Oxford",
-  "oxford united": "Oxford Utd",
-  "cambridge": "Cambridge",
-  "cambridge united": "Cambridge",
-  "charlton": "Charlton",
-  "charlton athletic": "Charlton",
-  "milton keynes dons": "Milton Keynes Dons",
-  "mk dons": "Milton Keynes Dons",
-  "wrexham": "Wrexham",
-  "stockport": "Stockport",
-  "stockport county": "Stockport",
-  "salford city": "Salford",
-  "salford": "Salford",
-  "forest green": "Forest Green",
-  "forest green rovers": "Forest Green",
-  "ac milan": "Milan",
-  "milan": "Milan",
-  "inter": "Inter",
-  "internazionale": "Inter",
-  "internazionale milano": "Inter",
-  "juventus": "Juventus",
-  "napoli": "Napoli",
-  "roma": "Roma",
-  "as roma": "Roma",
-  "lazio": "Lazio",
-  "atalanta": "Atalanta",
-  "fiorentina": "Fiorentina",
-  "torino": "Torino",
-  "bologna": "Bologna",
-  "udinese": "Udinese",
-  "genoa": "Genoa",
-  "cagliari": "Cagliari",
-  "lecce": "Lecce",
-  "verona": "Verona",
-  "hellas verona": "Verona",
-  "empoli": "Empoli",
-  "parma": "Parma",
-  "como": "Como",
-  "venezia": "Venezia",
-  "monza": "Monza",
-  "sassuolo": "Sassuolo",
-  "salernitana": "Salernitana",
-  "frosinone": "Frosinone",
-  "bayern munich": "Bayern Munich",
-  "bayern": "Bayern Munich",
-  "borussia dortmund": "Dortmund",
-  "dortmund": "Dortmund",
-  "rb leipzig": "RB Leipzig",
-  "leipzig": "RB Leipzig",
-  "bayer leverkusen": "Leverkusen",
-  "leverkusen": "Leverkusen",
-  "eintracht frankfurt": "Ein Frankfurt",
-  "frankfurt": "Ein Frankfurt",
-  "borussia monchengladbach": "M'gladbach",
-  "monchengladbach": "M'gladbach",
-  "werder bremen": "Werder Bremen",
-  "wolfsburg": "Wolfsburg",
-  "vfl wolfsburg": "Wolfsburg",
-  "mainz": "Mainz",
-  "mainz 05": "Mainz",
-  "augsburg": "Augsburg",
-  "freiburg": "Freiburg",
-  "hoffenheim": "Hoffenheim",
-  "union berlin": "Union Berlin",
-  "stuttgart": "Stuttgart",
-  "bochum": "Bochum",
-  "heidenheim": "Heidenheim",
-  "koln": "FC Koln",
-  "cologne": "FC Koln",
-  "1. fc koln": "FC Koln",
-  "darmstadt": "Darmstadt",
-  "paris saint germain": "Paris SG",
-  "psg": "Paris SG",
-  "marseille": "Marseille",
-  "olympique marseille": "Marseille",
-  "lyon": "Lyon",
-  "olympique lyonnais": "Lyon",
-  "monaco": "Monaco",
-  "lille": "Lille",
-  "nice": "Nice",
-  "lens": "Lens",
-  "rennes": "Rennes",
-  "nantes": "Nantes",
-  "strasbourg": "Strasbourg",
-  "montpellier": "Montpellier",
-  "toulouse": "Toulouse",
-  "reims": "Reims",
-  "brest": "Brest",
-  "auxerre": "Auxerre",
-  "angers": "Angers",
-  "le havre": "Le Havre",
-  "saint etienne": "St Etienne",
-  "real madrid": "Real Madrid",
-  "barcelona": "Barcelona",
-  "atletico madrid": "Ath Madrid",
-  "atletico": "Ath Madrid",
-  "sevilla": "Sevilla",
-  "real betis": "Betis",
-  "betis": "Betis",
-  "real sociedad": "Sociedad",
-  "athletic bilbao": "Ath Bilbao",
-  "athletic club": "Ath Bilbao",
-  "valencia": "Valencia",
-  "villarreal": "Villarreal",
-  "girona": "Girona",
-  "osasuna": "Osasuna",
-  "celta vigo": "Celta",
-  "celta": "Celta",
-  "mallorca": "Mallorca",
-  "rayo vallecano": "Vallecano",
-  "getafe": "Getafe",
-  "alaves": "Alaves",
-  "las palmas": "Las Palmas",
-  "espanyol": "Espanol",
-  "leganes": "Leganes",
-  "valladolid": "Valladolid",
-  "elche": "Elche",
-  "ajax": "Ajax",
-  "psv": "PSV Eindhoven",
-  "psv eindhoven": "PSV Eindhoven",
-  "feyenoord": "Feyenoord",
-  "az alkmaar": "AZ Alkmaar",
-  "twente": "Twente",
-  "utrecht": "Utrecht",
-  "benfica": "Benfica",
-  "porto": "Porto",
-  "fc porto": "Porto",
-  "sporting cp": "Sp Lisbon",
-  "sporting lisbon": "Sp Lisbon",
-  "braga": "Braga",
-  "vitoria guimaraes": "Guimaraes",
-  "galatasaray": "Galatasaray",
-  "fenerbahce": "Fenerbahce",
-  "besiktas": "Besiktas",
-  "trabzonspor": "Trabzonspor",
-  "olympiacos": "Olympiakos",
-  "olympiakos": "Olympiakos",
-  "panathinaikos": "Panathinaikos",
-  "aek athens": "AEK",
-  "paok": "PAOK",
-  "celtic": "Celtic",
-  "rangers": "Rangers",
-  "club brugge": "Club Brugge",
-  "anderlecht": "Anderlecht",
-  "gent": "Gent",
-  "genk": "Genk"
+  "manchester united": "Man United", "manchester city": "Man City",
+  "newcastle": "Newcastle", "newcastle united": "Newcastle",
+  "nottingham forest": "Nott'm Forest", "tottenham": "Tottenham",
+  "wolverhampton wanderers": "Wolves", "wolves": "Wolves",
+  "west ham": "West Ham", "west ham united": "West Ham",
+  "brighton": "Brighton", "brighton & hove albion": "Brighton",
+  "sheffield united": "Sheffield United", "sheffield wednesday": "Sheffield Weds",
+  "queens park rangers": "QPR", "west bromwich albion": "West Brom", "west brom": "West Brom",
+  "stoke": "Stoke", "stoke city": "Stoke", "swansea": "Swansea", "swansea city": "Swansea",
+  "hull": "Hull", "hull city": "Hull", "cardiff": "Cardiff", "cardiff city": "Cardiff",
+  "leeds": "Leeds", "leeds united": "Leeds", "norwich": "Norwich", "norwich city": "Norwich",
+  "ipswich": "Ipswich", "ipswich town": "Ipswich",
+  "blackburn": "Blackburn", "blackburn rovers": "Blackburn",
+  "bolton": "Bolton", "bolton wanderers": "Bolton",
+  "preston": "Preston", "preston north end": "Preston",
+  "millwall": "Millwall", "middlesbrough": "Middlesbrough",
+  "coventry": "Coventry", "coventry city": "Coventry",
+  "liverpool": "Liverpool", "everton": "Everton", "arsenal": "Arsenal", "chelsea": "Chelsea",
+  "aston villa": "Aston Villa", "crystal palace": "Crystal Palace",
+  "bournemouth": "Bournemouth", "afc bournemouth": "Bournemouth",
+  "burnley": "Burnley", "sunderland": "Sunderland", "fulham": "Fulham", "brentford": "Brentford",
+  "luton": "Luton", "luton town": "Luton",
+  "birmingham": "Birmingham", "birmingham city": "Birmingham",
+  "derby": "Derby", "derby county": "Derby", "portsmouth": "Portsmouth",
+  "southampton": "Southampton", "watford": "Watford", "reading": "Reading",
+  "wigan": "Wigan", "wigan athletic": "Wigan", "barnsley": "Barnsley",
+  "rotherham": "Rotherham", "rotherham united": "Rotherham",
+  "doncaster": "Doncaster", "doncaster rovers": "Doncaster",
+  "tranmere": "Tranmere", "tranmere rovers": "Tranmere",
+  "bristol city": "Bristol City", "bristol rovers": "Bristol Rovers",
+  "peterborough": "Peterborough", "peterborough united": "Peterborough",
+  "oxford": "Oxford", "oxford united": "Oxford Utd",
+  "cambridge": "Cambridge", "cambridge united": "Cambridge",
+  "charlton": "Charlton", "charlton athletic": "Charlton",
+  "milton keynes dons": "Milton Keynes Dons", "mk dons": "Milton Keynes Dons",
+  "wrexham": "Wrexham", "stockport": "Stockport", "stockport county": "Stockport",
+  "salford city": "Salford", "salford": "Salford",
+  "forest green": "Forest Green", "forest green rovers": "Forest Green",
+  "ac milan": "Milan", "milan": "Milan", "inter": "Inter",
+  "internazionale": "Inter", "internazionale milano": "Inter",
+  "juventus": "Juventus", "napoli": "Napoli", "roma": "Roma", "as roma": "Roma",
+  "lazio": "Lazio", "atalanta": "Atalanta", "fiorentina": "Fiorentina",
+  "torino": "Torino", "bologna": "Bologna", "udinese": "Udinese", "genoa": "Genoa",
+  "cagliari": "Cagliari", "lecce": "Lecce", "verona": "Verona", "hellas verona": "Verona",
+  "empoli": "Empoli", "parma": "Parma", "como": "Como", "venezia": "Venezia",
+  "monza": "Monza", "sassuolo": "Sassuolo", "salernitana": "Salernitana", "frosinone": "Frosinone",
+  "bayern munich": "Bayern Munich", "bayern": "Bayern Munich",
+  "borussia dortmund": "Dortmund", "dortmund": "Dortmund",
+  "rb leipzig": "RB Leipzig", "leipzig": "RB Leipzig",
+  "bayer leverkusen": "Leverkusen", "leverkusen": "Leverkusen",
+  "eintracht frankfurt": "Ein Frankfurt", "frankfurt": "Ein Frankfurt",
+  "borussia monchengladbach": "M'gladbach", "monchengladbach": "M'gladbach",
+  "werder bremen": "Werder Bremen", "wolfsburg": "Wolfsburg", "vfl wolfsburg": "Wolfsburg",
+  "mainz": "Mainz", "mainz 05": "Mainz", "augsburg": "Augsburg", "freiburg": "Freiburg",
+  "hoffenheim": "Hoffenheim", "union berlin": "Union Berlin", "stuttgart": "Stuttgart",
+  "bochum": "Bochum", "heidenheim": "Heidenheim",
+  "koln": "FC Koln", "cologne": "FC Koln", "1. fc koln": "FC Koln", "darmstadt": "Darmstadt",
+  "paris saint germain": "Paris SG", "psg": "Paris SG",
+  "marseille": "Marseille", "olympique marseille": "Marseille",
+  "lyon": "Lyon", "olympique lyonnais": "Lyon", "monaco": "Monaco", "lille": "Lille",
+  "nice": "Nice", "lens": "Lens", "rennes": "Rennes", "nantes": "Nantes",
+  "strasbourg": "Strasbourg", "montpellier": "Montpellier", "toulouse": "Toulouse",
+  "reims": "Reims", "brest": "Brest", "auxerre": "Auxerre", "angers": "Angers",
+  "le havre": "Le Havre", "saint etienne": "St Etienne",
+  "real madrid": "Real Madrid", "barcelona": "Barcelona",
+  "atletico madrid": "Ath Madrid", "atletico": "Ath Madrid",
+  "sevilla": "Sevilla", "real betis": "Betis", "betis": "Betis",
+  "real sociedad": "Sociedad", "athletic bilbao": "Ath Bilbao", "athletic club": "Ath Bilbao",
+  "valencia": "Valencia", "villarreal": "Villarreal", "girona": "Girona", "osasuna": "Osasuna",
+  "celta vigo": "Celta", "celta": "Celta", "mallorca": "Mallorca",
+  "rayo vallecano": "Vallecano", "getafe": "Getafe", "alaves": "Alaves",
+  "las palmas": "Las Palmas", "espanyol": "Espanol", "leganes": "Leganes",
+  "valladolid": "Valladolid", "elche": "Elche",
+  "ajax": "Ajax", "psv": "PSV Eindhoven", "psv eindhoven": "PSV Eindhoven",
+  "feyenoord": "Feyenoord", "az alkmaar": "AZ Alkmaar", "twente": "Twente", "utrecht": "Utrecht",
+  "benfica": "Benfica", "porto": "Porto", "fc porto": "Porto",
+  "sporting cp": "Sp Lisbon", "sporting lisbon": "Sp Lisbon",
+  "braga": "Braga", "vitoria guimaraes": "Guimaraes",
+  "galatasaray": "Galatasaray", "fenerbahce": "Fenerbahce",
+  "besiktas": "Besiktas", "trabzonspor": "Trabzonspor",
+  "olympiacos": "Olympiakos", "olympiakos": "Olympiakos",
+  "panathinaikos": "Panathinaikos", "aek athens": "AEK", "paok": "PAOK",
+  "celtic": "Celtic", "rangers": "Rangers",
+  "club brugge": "Club Brugge", "anderlecht": "Anderlecht", "gent": "Gent", "genk": "Genk"
 };
 
-/* ------------------------------------------------------------------ */
-/* Utilidades                                                          */
-/* ------------------------------------------------------------------ */
+/* ---------------- Utilidades ---------------- */
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), {
@@ -325,8 +177,7 @@ function norm(s) {
 
 function resolveTeam(apiName) {
   const n = norm(apiName);
-  if (ALIASES[n]) return ALIASES[n];
-  return apiName;
+  return ALIASES[n] || apiName;
 }
 
 function todayISO() {
@@ -340,28 +191,20 @@ function seasonCode(d) {
   return String(start % 100).padStart(2, "0") + String((start + 1) % 100).padStart(2, "0");
 }
 
-/* ------------------------------------------------------------------ */
-/* CSV                                                                 */
-/* ------------------------------------------------------------------ */
+/* ---------------- CSV ---------------- */
 
 const memCache = new Map();
 
 async function fetchCsv(url) {
   if (memCache.has(url)) return memCache.get(url);
-
-  const cache = caches.default;
-  const hit = await cache.match(url);
+  const hit = await caches.default.match(url);
   if (hit) {
     const txt = await hit.text();
     memCache.set(url, txt);
     return txt;
   }
-
   const res = await fetch(url, { cf: { cacheTtl: 43200, cacheEverything: true } });
-  if (!res.ok) {
-    memCache.set(url, null);
-    return null;
-  }
+  if (!res.ok) { memCache.set(url, null); return null; }
   const txt = await res.text();
   memCache.set(url, txt);
   return txt;
@@ -415,9 +258,7 @@ async function loadLeague(code, date) {
   return [];
 }
 
-/* ------------------------------------------------------------------ */
-/* Modelo Poisson                                                      */
-/* ------------------------------------------------------------------ */
+/* ---------------- Modelo Poisson ---------------- */
 
 function pois(k, lambda) {
   if (lambda <= 0) return k === 0 ? 1 : 0;
@@ -501,10 +342,6 @@ function topScores(m, n) {
   return list.slice(0, n);
 }
 
-/**
- * Marcador exacto HT + FT.
- * Se reparte el ataque: ~45% en la primera parte, ~55% en la segunda.
- */
 function topHtFt(lh, la, n) {
   const share1 = 0.45;
   const lh1 = lh * share1, la1 = la * share1;
@@ -517,14 +354,9 @@ function topHtFt(lh, la, n) {
       if (p1 < 1e-6) continue;
       for (let h2 = 0; h2 <= 4; h2++) {
         for (let a2 = 0; a2 <= 4; a2++) {
-          const p2 = pois(h2, lh2) * pois(a2, la2);
-          const p = p1 * p2;
+          const p = p1 * pois(h2, lh2) * pois(a2, la2);
           if (p < 1e-6) continue;
-          list.push({
-            ht: `${h1}-${a1}`,
-            ft: `${h1 + h2}-${a1 + a2}`,
-            p
-          });
+          list.push({ ht: `${h1}-${a1}`, ft: `${h1 + h2}-${a1 + a2}`, p });
         }
       }
     }
@@ -548,16 +380,12 @@ function analyse(rows, homeTeam, awayTeam) {
   };
 }
 
-/* ------------------------------------------------------------------ */
-/* API-Football                                                        */
-/* ------------------------------------------------------------------ */
+/* ---------------- API-Football ---------------- */
 
 async function apiGet(path, env) {
   const key = env.APISPORTS_KEY;
   if (!key) throw new Error("Falta el secreto APISPORTS_KEY en el Worker");
-  const res = await fetch(`${API}${path}`, {
-    headers: { "x-apisports-key": key }
-  });
+  const res = await fetch(`${API}${path}`, { headers: { "x-apisports-key": key } });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(`API-Football ${res.status}: ${JSON.stringify(body.errors || body).slice(0, 200)}`);
@@ -568,9 +396,7 @@ async function apiGet(path, env) {
   return body.response || [];
 }
 
-/* ------------------------------------------------------------------ */
-/* Rutas                                                               */
-/* ------------------------------------------------------------------ */
+/* ---------------- Rutas ---------------- */
 
 async function leaguesRoute() {
   return {
@@ -612,6 +438,12 @@ async function todayRoute(url, env) {
       try { analysis = analyse(rows, home, away); } catch (_) { analysis = null; }
     }
 
+    const bestHtFt = analysis?.topHtFt?.[0] || null;
+    const bestFt = analysis?.topFt?.[0] || null;
+    const confidence = analysis
+      ? Math.max(analysis.probHome, analysis.probDraw, analysis.probAway)
+      : 0;
+
     matches.push({
       id: f.fixture?.id ?? null,
       league: league.code,
@@ -626,9 +458,16 @@ async function todayRoute(url, env) {
       homeLogo: f.teams?.home?.logo ?? null,
       awayLogo: f.teams?.away?.logo ?? null,
       hasStats: Boolean(analysis),
+      htScore: bestHtFt ? bestHtFt.ht : null,
+      htProbability: bestHtFt ? +(bestHtFt.p * 100).toFixed(1) : 0,
+      ftScore: bestFt ? bestFt.ft : null,
+      ftProbability: bestFt ? +(bestFt.p * 100).toFixed(1) : 0,
+      confidence: +(confidence * 100).toFixed(1),
       ...(analysis || {})
     });
   }
+
+  matches.sort((a, b) => b.confidence - a.confidence);
 
   return {
     service: "MARCADOR ÉLITE",
@@ -683,9 +522,7 @@ async function predictRoute(url, env) {
   };
 }
 
-/* ------------------------------------------------------------------ */
-/* Entrada                                                             */
-/* ------------------------------------------------------------------ */
+/* ---------------- Entrada ---------------- */
 
 export default {
   async fetch(request, env) {

@@ -1,7 +1,7 @@
 /**
  * MARCADOR ÉLITE — Worker 5.0 CSV
  * Estadísticas: football-data.co.uk (CSV público, sin clave, sin cuota)
- * Calendario:   API-Football /fixtures (1 petición por día)
+ * Calendario:   API-Football /fixtures (máximo 10 llamadas al día)
  *
  * GET /health
  * GET /api/leagues
@@ -16,6 +16,7 @@ const FDCO = "https://www.football-data.co.uk/mmz4281";
 const API = "https://v3.football.api-sports.io";
 const TZ = "Europe/Berlin";
 const MAX_GOALS = 7;
+const DAILY_LIMIT = 10;
 
 /* ---------------- Ligas cubiertas ---------------- */
 
@@ -245,10 +246,9 @@ function normalizeRows(raw) {
 }
 
 async function loadLeague(code, date) {
-  const urls = [
-    `${FDCO}/${seasonCode(date)}/${code}.csv`,
-    `${FDCO}/${date.getUTCFullYear()}/${code}.csv`
-  ];
+  const sc = seasonCode(date);
+  const cal = String(date.getUTCFullYear());
+  const urls = [`${FDCO}/${sc}/${code}.csv`, `${FDCO}/${cal}/${code}.csv`];
   for (const u of urls) {
     const txt = await fetchCsv(u);
     if (txt) {
@@ -276,8 +276,10 @@ function teamForm(rows, teamName) {
     else if (norm(r.away) === key) { ag += r.fthg; ac += r.ftag; an++; }
   }
   return {
+    homePlayed: hn,
     homeFor: hn ? hg / hn : null,
     homeAgainst: hn ? hc / hn : null,
+    awayPlayed: an,
     awayFor: an ? ag / an : null,
     awayAgainst: an ? ac / an : null
   };
@@ -290,38 +292,63 @@ function leagueAverage(rows) {
   return { home: h / rows.length, away: a / rows.length };
 }
 
-function analyse(rows, homeTeam, awayTeam) {
+function lambdas(rows, homeTeam, awayTeam) {
   const avg = leagueAverage(rows);
   const H = teamForm(rows, homeTeam);
   const A = teamForm(rows, awayTeam);
 
-  const lh = 0.65 * (((H.homeFor ?? avg.home) + (A.awayAgainst ?? avg.home)) / 2) + 0.35 * avg.home;
-  const la = 0.65 * (((A.awayFor ?? avg.away) + (H.homeAgainst ?? avg.away)) / 2) + 0.35 * avg.away;
+  const hAttack = H.homeFor ?? avg.home;
+  const hDefence = H.homeAgainst ?? avg.away;
+  const aAttack = A.awayFor ?? avg.away;
+  const aDefence = A.awayAgainst ?? avg.home;
 
-  const LH = Math.max(0.15, Math.min(4.5, lh));
-  const LA = Math.max(0.15, Math.min(4.5, la));
+  const lh = 0.65 * ((hAttack + aDefence) / 2) + 0.35 * avg.home;
+  const la = 0.65 * ((aAttack + hDefence) / 2) + 0.35 * avg.away;
 
+  return {
+    home: Math.max(0.15, Math.min(4.5, lh)),
+    away: Math.max(0.15, Math.min(4.5, la))
+  };
+}
+
+function scoreMatrix(lh, la) {
   const m = [];
   for (let i = 0; i <= MAX_GOALS; i++) {
     m[i] = [];
-    for (let j = 0; j <= MAX_GOALS; j++) m[i][j] = pois(i, LH) * pois(j, LA);
+    for (let j = 0; j <= MAX_GOALS; j++) m[i][j] = pois(i, lh) * pois(j, la);
   }
+  return m;
+}
 
-  let ph = 0, pd = 0, pa = 0;
-  const ft = [];
+function outcomeProbs(m) {
+  let h = 0, d = 0, a = 0;
   for (let i = 0; i <= MAX_GOALS; i++) {
     for (let j = 0; j <= MAX_GOALS; j++) {
-      if (i > j) ph += m[i][j];
-      else if (i === j) pd += m[i][j];
-      else pa += m[i][j];
-      ft.push({ ft: `${i}-${j}`, p: m[i][j] });
+      if (i > j) h += m[i][j];
+      else if (i === j) d += m[i][j];
+      else a += m[i][j];
     }
   }
-  ft.sort((a, b) => b.p - a.p);
+  return { home: h, draw: d, away: a };
+}
 
-  const s1 = 0.45;
-  const lh1 = LH * s1, la1 = LA * s1, lh2 = LH * (1 - s1), la2 = LA * (1 - s1);
-  const htft = [];
+function topScores(m, n) {
+  const list = [];
+  for (let i = 0; i <= MAX_GOALS; i++) {
+    for (let j = 0; j <= MAX_GOALS; j++) {
+      list.push({ ft: `${i}-${j}`, p: m[i][j] });
+    }
+  }
+  list.sort((x, y) => y.p - x.p);
+  return list.slice(0, n);
+}
+
+function topHtFt(lh, la, n) {
+  const share1 = 0.45;
+  const lh1 = lh * share1, la1 = la * share1;
+  const lh2 = lh * (1 - share1), la2 = la * (1 - share1);
+
+  const list = [];
   for (let h1 = 0; h1 <= 4; h1++) {
     for (let a1 = 0; a1 <= 4; a1++) {
       const p1 = pois(h1, lh1) * pois(a1, la1);
@@ -330,38 +357,76 @@ function analyse(rows, homeTeam, awayTeam) {
         for (let a2 = 0; a2 <= 4; a2++) {
           const p = p1 * pois(h2, lh2) * pois(a2, la2);
           if (p < 1e-6) continue;
-          htft.push({ ht: `${h1}-${a1}`, ft: `${h1 + h2}-${a1 + a2}`, p });
+          list.push({ ht: `${h1}-${a1}`, ft: `${h1 + h2}-${a1 + a2}`, p });
         }
       }
     }
   }
-  htft.sort((a, b) => b.p - a.p);
+  list.sort((x, y) => y.p - x.p);
+  return list.slice(0, n);
+}
 
+function analyse(rows, homeTeam, awayTeam) {
+  const l = lambdas(rows, homeTeam, awayTeam);
+  const m = scoreMatrix(l.home, l.away);
+  const out = outcomeProbs(m);
   return {
-    lambdaHome: +LH.toFixed(3),
-    lambdaAway: +LA.toFixed(3),
-    probHome: +ph.toFixed(4),
-    probDraw: +pd.toFixed(4),
-    probAway: +pa.toFixed(4),
-    topFt: ft.slice(0, 6).map(s => ({ ft: s.ft, p: +s.p.toFixed(4) })),
-    topHtFt: htft.slice(0, 10).map(s => ({ ht: s.ht, ft: s.ft, p: +s.p.toFixed(4) }))
+    lambdaHome: Number(l.home.toFixed(3)),
+    lambdaAway: Number(l.away.toFixed(3)),
+    probHome: Number(out.home.toFixed(4)),
+    probDraw: Number(out.draw.toFixed(4)),
+    probAway: Number(out.away.toFixed(4)),
+    topFt: topScores(m, 6).map(s => ({ ft: s.ft, p: Number(s.p.toFixed(4)) })),
+    topHtFt: topHtFt(l.home, l.away, 10).map(s => ({ ht: s.ht, ft: s.ft, p: Number(s.p.toFixed(4)) }))
   };
 }
 
-/* ---------------- API-Football ---------------- */
+/* ---------------- API-Football con caché y límite diario ---------------- */
 
-async function apiGet(path, env) {
-  const key = env.APISPORTS_KEY;
-  if (!key) throw new Error("Falta el secreto APISPORTS_KEY en el Worker");
-  const res = await fetch(`${API}${path}`, { headers: { "x-apisports-key": key } });
+async function apiGet(path, env, ttl = 8640) {
+  const cache = caches.default;
+  const key = new Request(`https://api-cache.local${path}`);
+
+  const hit = await cache.match(key);
+  if (hit) {
+    try { return (await hit.json()).response || []; } catch (_) {}
+  }
+
+  const day = new Date().toISOString().slice(0, 10);
+  const cKey = new Request(`https://api-cache.local/counter/${day}`);
+
+  let used = 0;
+  const cHit = await cache.match(cKey);
+  if (cHit) { try { used = (await cHit.json()).used || 0; } catch (_) {} }
+
+  if (used >= DAILY_LIMIT) throw new Error("LIMITE_DIARIO");
+
+  const apiKey = env.APISPORTS_KEY;
+  if (!apiKey) throw new Error("Falta el secreto APISPORTS_KEY en el Worker");
+
+  const res = await fetch(`${API}${path}`, { headers: { "x-apisports-key": apiKey } });
   const body = await res.json().catch(() => ({}));
+
   if (!res.ok) {
     throw new Error(`API-Football ${res.status}: ${JSON.stringify(body.errors || body).slice(0, 200)}`);
   }
   if (body.errors && Object.keys(body.errors).length) {
     throw new Error(`API-Football: ${JSON.stringify(body.errors).slice(0, 200)}`);
   }
-  return body.response || [];
+
+  const response = body.response || [];
+
+  await cache.put(cKey, new Response(JSON.stringify({ used: used + 1 }), {
+    headers: { "Content-Type": "application/json", "Cache-Control": "max-age=86400" }
+  }));
+
+  if (ttl > 0) {
+    await cache.put(key, new Response(JSON.stringify({ response }), {
+      headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${ttl}` }
+    }));
+  }
+
+  return response;
 }
 
 /* ---------------- Rutas ---------------- */
@@ -527,7 +592,17 @@ export default {
           return json({ error: "not_found", path: url.pathname }, 404);
       }
     } catch (err) {
-      return json({ error: "internal", message: String(err && err.message ? err.message : err) }, 500);
+      const msg = String(err && err.message ? err.message : err);
+      const daily = /LIMITE_DIARIO/.test(msg);
+      const rate = /rateLimit|Too many requests/i.test(msg);
+      return json({
+        error: daily ? "daily_limit" : rate ? "rate_limited" : "internal",
+        message: daily
+          ? "Límite diario de 10 consultas alcanzado. Vuelve mañana."
+          : rate
+            ? "Cuota de API-Football agotada. Espera un minuto y vuelve a intentarlo."
+            : msg
+      }, daily || rate ? 429 : 500);
     }
   }
 }

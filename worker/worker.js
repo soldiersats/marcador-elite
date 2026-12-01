@@ -61,7 +61,6 @@ const LEAGUES = [
 ];
 
 const BY_API = new Map(LEAGUES.map(l => [l.api, l]));
-const BY_CODE = new Map(LEAGUES.map(l => [l.code, l]));
 
 /* ---------------- Alias API-Football -> football-data.co.uk ---------------- */
 
@@ -176,8 +175,7 @@ function norm(s) {
 }
 
 function resolveTeam(apiName) {
-  const n = norm(apiName);
-  return ALIASES[n] || apiName;
+  return ALIASES[norm(apiName)] || apiName;
 }
 
 function todayISO() {
@@ -197,14 +195,20 @@ const memCache = new Map();
 
 async function fetchCsv(url) {
   if (memCache.has(url)) return memCache.get(url);
-  const hit = await caches.default.match(url);
+
+  const cache = caches.default;
+  const hit = await cache.match(url);
   if (hit) {
     const txt = await hit.text();
     memCache.set(url, txt);
     return txt;
   }
+
   const res = await fetch(url, { cf: { cacheTtl: 43200, cacheEverything: true } });
-  if (!res.ok) { memCache.set(url, null); return null; }
+  if (!res.ok) {
+    memCache.set(url, null);
+    return null;
+  }
   const txt = await res.text();
   memCache.set(url, txt);
   return txt;
@@ -235,19 +239,16 @@ function normalizeRows(raw) {
     const fthg = Number(isNew ? r.HG : r.FTHG);
     const ftag = Number(isNew ? r.AG : r.FTAG);
     if (!home || !away || !Number.isFinite(fthg) || !Number.isFinite(ftag)) continue;
-    out.push({
-      home, away, fthg, ftag,
-      hthg: isNew ? null : Number(r.HTHG),
-      htag: isNew ? null : Number(r.HTAG)
-    });
+    out.push({ home, away, fthg, ftag });
   }
   return out;
 }
 
 async function loadLeague(code, date) {
-  const sc = seasonCode(date);
-  const cal = String(date.getUTCFullYear());
-  const urls = [`${FDCO}/${sc}/${code}.csv`, `${FDCO}/${cal}/${code}.csv`];
+  const urls = [
+    `${FDCO}/${seasonCode(date)}/${code}.csv`,
+    `${FDCO}/${date.getUTCFullYear()}/${code}.csv`
+  ];
   for (const u of urls) {
     const txt = await fetchCsv(u);
     if (txt) {
@@ -275,10 +276,8 @@ function teamForm(rows, teamName) {
     else if (norm(r.away) === key) { ag += r.fthg; ac += r.ftag; an++; }
   }
   return {
-    homePlayed: hn,
     homeFor: hn ? hg / hn : null,
     homeAgainst: hn ? hc / hn : null,
-    awayPlayed: an,
     awayFor: an ? ag / an : null,
     awayAgainst: an ? ac / an : null
   };
@@ -291,63 +290,38 @@ function leagueAverage(rows) {
   return { home: h / rows.length, away: a / rows.length };
 }
 
-function lambdas(rows, homeTeam, awayTeam) {
+function analyse(rows, homeTeam, awayTeam) {
   const avg = leagueAverage(rows);
   const H = teamForm(rows, homeTeam);
   const A = teamForm(rows, awayTeam);
 
-  const hAttack = H.homeFor ?? avg.home;
-  const hDefence = H.homeAgainst ?? avg.away;
-  const aAttack = A.awayFor ?? avg.away;
-  const aDefence = A.awayAgainst ?? avg.home;
+  const lh = 0.65 * (((H.homeFor ?? avg.home) + (A.awayAgainst ?? avg.home)) / 2) + 0.35 * avg.home;
+  const la = 0.65 * (((A.awayFor ?? avg.away) + (H.homeAgainst ?? avg.away)) / 2) + 0.35 * avg.away;
 
-  const lh = 0.65 * ((hAttack + aDefence) / 2) + 0.35 * avg.home;
-  const la = 0.65 * ((aAttack + hDefence) / 2) + 0.35 * avg.away;
+  const LH = Math.max(0.15, Math.min(4.5, lh));
+  const LA = Math.max(0.15, Math.min(4.5, la));
 
-  return {
-    home: Math.max(0.15, Math.min(4.5, lh)),
-    away: Math.max(0.15, Math.min(4.5, la))
-  };
-}
-
-function scoreMatrix(lh, la) {
   const m = [];
   for (let i = 0; i <= MAX_GOALS; i++) {
     m[i] = [];
-    for (let j = 0; j <= MAX_GOALS; j++) m[i][j] = pois(i, lh) * pois(j, la);
+    for (let j = 0; j <= MAX_GOALS; j++) m[i][j] = pois(i, LH) * pois(j, LA);
   }
-  return m;
-}
 
-function outcomeProbs(m) {
-  let h = 0, d = 0, a = 0;
+  let ph = 0, pd = 0, pa = 0;
+  const ft = [];
   for (let i = 0; i <= MAX_GOALS; i++) {
     for (let j = 0; j <= MAX_GOALS; j++) {
-      if (i > j) h += m[i][j];
-      else if (i === j) d += m[i][j];
-      else a += m[i][j];
+      if (i > j) ph += m[i][j];
+      else if (i === j) pd += m[i][j];
+      else pa += m[i][j];
+      ft.push({ ft: `${i}-${j}`, p: m[i][j] });
     }
   }
-  return { home: h, draw: d, away: a };
-}
+  ft.sort((a, b) => b.p - a.p);
 
-function topScores(m, n) {
-  const list = [];
-  for (let i = 0; i <= MAX_GOALS; i++) {
-    for (let j = 0; j <= MAX_GOALS; j++) {
-      list.push({ ht: null, ft: `${i}-${j}`, home: i, away: j, p: m[i][j] });
-    }
-  }
-  list.sort((x, y) => y.p - x.p);
-  return list.slice(0, n);
-}
-
-function topHtFt(lh, la, n) {
-  const share1 = 0.45;
-  const lh1 = lh * share1, la1 = la * share1;
-  const lh2 = lh * (1 - share1), la2 = la * (1 - share1);
-
-  const list = [];
+  const s1 = 0.45;
+  const lh1 = LH * s1, la1 = LA * s1, lh2 = LH * (1 - s1), la2 = LA * (1 - s1);
+  const htft = [];
   for (let h1 = 0; h1 <= 4; h1++) {
     for (let a1 = 0; a1 <= 4; a1++) {
       const p1 = pois(h1, lh1) * pois(a1, la1);
@@ -356,27 +330,21 @@ function topHtFt(lh, la, n) {
         for (let a2 = 0; a2 <= 4; a2++) {
           const p = p1 * pois(h2, lh2) * pois(a2, la2);
           if (p < 1e-6) continue;
-          list.push({ ht: `${h1}-${a1}`, ft: `${h1 + h2}-${a1 + a2}`, p });
+          htft.push({ ht: `${h1}-${a1}`, ft: `${h1 + h2}-${a1 + a2}`, p });
         }
       }
     }
   }
-  list.sort((x, y) => y.p - x.p);
-  return list.slice(0, n);
-}
+  htft.sort((a, b) => b.p - a.p);
 
-function analyse(rows, homeTeam, awayTeam) {
-  const l = lambdas(rows, homeTeam, awayTeam);
-  const m = scoreMatrix(l.home, l.away);
-  const out = outcomeProbs(m);
   return {
-    lambdaHome: Number(l.home.toFixed(3)),
-    lambdaAway: Number(l.away.toFixed(3)),
-    probHome: Number(out.home.toFixed(4)),
-    probDraw: Number(out.draw.toFixed(4)),
-    probAway: Number(out.away.toFixed(4)),
-    topFt: topScores(m, 6).map(s => ({ ft: s.ft, p: Number(s.p.toFixed(4)) })),
-    topHtFt: topHtFt(l.home, l.away, 10).map(s => ({ ht: s.ht, ft: s.ft, p: Number(s.p.toFixed(4)) }))
+    lambdaHome: +LH.toFixed(3),
+    lambdaAway: +LA.toFixed(3),
+    probHome: +ph.toFixed(4),
+    probDraw: +pd.toFixed(4),
+    probAway: +pa.toFixed(4),
+    topFt: ft.slice(0, 6).map(s => ({ ft: s.ft, p: +s.p.toFixed(4) })),
+    topHtFt: htft.slice(0, 10).map(s => ({ ht: s.ht, ft: s.ft, p: +s.p.toFixed(4) }))
   };
 }
 
@@ -467,7 +435,8 @@ async function todayRoute(url, env) {
     });
   }
 
-  matches.sort((a, b) => b.confidence - a.confidence);
+  const visible = matches.filter(m => m.hasStats);
+  visible.sort((a, b) => b.confidence - a.confidence);
 
   return {
     service: "MARCADOR ÉLITE",
@@ -475,9 +444,9 @@ async function todayRoute(url, env) {
     date: dateStr,
     timezone: TZ,
     matchesFound: found,
-    matchesSelected: matches.length,
+    matchesSelected: visible.length,
     note: "Solo se listan partidos de ligas cubiertas por football-data.co.uk. El análisis se calcula con los CSV históricos, sin gastar cuota.",
-    matches
+    matches: visible
   };
 }
 

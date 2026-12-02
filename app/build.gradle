@@ -1,20 +1,33 @@
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
 }
 
 android {
+    // namespace y applicationId: solo minusculas, numeros, puntos y guiones bajos.
     namespace 'com.marcadorelite.app'
 
-    compileSdk 34
+    compileSdk 35
 
- defaultConfig {
+    defaultConfig {
         applicationId "com.marcadorelite.app"
         minSdk 24
-        targetSdk 34
+        targetSdk 35
         versionCode 1
         versionName "1.0"
 
-        def workerBaseUrl = System.getenv('WORKER_BASE_URL') ?: ""
+        // La URL del Worker entra por el secret WORKER_BASE_URL del workflow.
+        // .trim() elimina saltos de linea o espacios que rompen el literal de BuildConfig.
+        def workerBaseUrl = (System.getenv('WORKER_BASE_URL') ?: "").trim()
+
+        // Falla el build si el secret falta o no es https, en vez de compilar
+        // un APK que apunta a una URL muerta ("connection reset").
+        if (!workerBaseUrl.startsWith("https://")) {
+            throw new GradleException(
+                "WORKER_BASE_URL vacia o invalida. Revisa el secret en GitHub Actions. " +
+                "Valor recibido: '" + workerBaseUrl + "'"
+            )
+        }
         buildConfigField "String", "WORKER_BASE_URL", "\"${workerBaseUrl}\""
     }
 
@@ -26,21 +39,25 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
-     }
+    }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
     buildFeatures {
+        // Sin esto, BuildConfig.WORKER_BASE_URL no existe y el codigo no compila.
         buildConfig true
     }
 }
 
 dependencies {
-    implementation 'androidx.appcompat:appcompat:1.7.0'
-    implementation 'com.google.android.material:material:1.12.0'
-    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
-    implementation 'com.github.bumptech.glide:glide:4.16.0'
+    // Esta app de referencia no usa librerias externas: HttpURLConnection y
+    // org.json ya vienen en Android. Si tu proyecto ya tiene dependencias
+    // (appcompat, material, compose...), mantenlas aqui.
 }

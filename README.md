@@ -1,64 +1,35 @@
-# Marcador Élite
+# Marcador Elite — Worker 5.3 KV
 
-## Worker
+Sustituye `worker/worker.js` de tu repositorio por el de esta carpeta.
+Es exactamente el codigo desplegado ahora mismo en el Worker `bet-king`.
 
-**Nombre:** `exact-score-ai-api`
-**URL:** `https://exact-score-ai-api.marcador-elite.workers.dev`
-**Versión:** `5.0 CSV`
+## Que cambia respecto a la 5.0 del repo
 
-### Rutas
-
-| Método | Ruta | Descripción |
+| | 5.0 (repo) | 5.3 KV (esta) |
 |---|---|---|
-| GET | `/health` | Estado y versión |
-| GET | `/api/leagues` | Las 38 divisiones cubiertas |
-| GET | `/api/today?date=YYYY-MM-DD` | Partidos del día con probabilidades |
-| GET | `/api/predict?fixture=<id>` | Análisis de un partido |
+| Cache de respuesta | `caches.default` | KV (`resp:`) |
+| Limite diario | 10 sin contador funcional | 5 reales, contador en KV |
+| Enfriamiento por rateLimit | no | 60 s en KV (`cooldown:api`) |
+| `/api/diag` | no existe | si (no consume cuota) |
+| Errores | mensaje generico | campo `raw` con el error literal |
 
-### Ejemplo de `/api/today`
+## Rutas
 
-```json
-{
-  "service": "MARCADOR ÉLITE",
-  "version": "5.0 CSV",
-  "date": "2026-12-01",
-  "timezone": "Europe/Berlin",
-  "matchesFound": 179,
-  "matchesSelected": 3,
-  "note": "Solo se listan partidos de ligas cubiertas por football-data.co.uk.",
-  "matches": [
-    {
-      "id": 1234567,
-      "league": "E0",
-      "leagueName": "Premier League",
-      "country": "England",
-      "kickoff": "2026-12-01T20:00:00+00:00",
-      "status": "NS",
-      "home": "Arsenal",
-      "away": "Chelsea",
-      "homeCsv": "Arsenal",
-      "awayCsv": "Chelsea",
-      "homeLogo": "https://media.api-sports.io/football/teams/42.png",
-      "awayLogo": "https://media.api-sports.io/football/teams/49.png",
-      "hasStats": true,
-      "htScore": "1-0",
-      "htProbability": 12.4,
-      "ftScore": "2-1",
-      "ftProbability": 9.3,
-      "confidence": 48.1,
-      "lambdaHome": 1.62,
-      "lambdaAway": 1.08,
-      "probHome": 0.4812,
-      "probDraw": 0.2611,
-      "probAway": 0.2577,
-      "topFt": [
-        { "ft": "1-0", "p": 0.0931 },
-        { "ft": "2-1", "p": 0.0812 }
-      ],
-      "topHtFt": [
-        { "ht": "1-0", "ft": "2-1", "p": 0.0431 },
-        { "ht": "0-0", "ft": "1-0", "p": 0.0398 }
-      ]
-    }
-  ]
-}
+| Ruta | Devuelve |
+|---|---|
+| `/health` | `{ ok: true, version }` |
+| `/api/leagues` | divisiones cubiertas |
+| `/api/today?date=YYYY-MM-DD[&fresh=1]` | partidos del dia con probabilidades |
+| `/api/predict?fixture=<id>` | analisis de un partido |
+| `/api/diag[?reset=1]` | estado de cuota, contador, KV y enfriamiento |
+
+## Secretos y bindings (ya configurados en Cloudflare)
+
+- `APISPORTS_KEY` → secreto del Worker `bet-king`
+- `MARCADOR_KV` → namespace `marcador-elite-cache` (`2ecb467dd3d040638f6ff7e17f42c448`)
+
+## Desplegar
+
+El workflow de GitHub **no** despliega el Worker (no tiene paso `wrangler deploy`),
+asi que sincronizar el repo no toca lo que esta corriendo. El Worker se despliega
+desde Cloudflare → Workers & Pages → `bet-king` → Edit code → Deploy.

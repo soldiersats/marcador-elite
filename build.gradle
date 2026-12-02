@@ -1,1 +1,14 @@
-plugins { id 'com.android.application' version '8.7.3' apply false }
+// Raiz del proyecto.
+//
+// Este archivo NO declara plugins ni versiones: las versiones de AGP y de Kotlin
+// viven en settings.gradle (bloque pluginManagement.plugins). Declararlas en los
+// dos sitios rompe el build.
+//
+// Tampoco declara repositories: settings.gradle usa
+// RepositoriesMode.FAIL_ON_PROJECT_REPOS, que prohibe repositorios por proyecto.
+//
+// Puede quedarse vacio. Se mantiene porque algunas herramientas esperan que exista.
+
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
+}

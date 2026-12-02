@@ -4,12 +4,17 @@ pluginManagement {
         mavenCentral()
         gradlePluginPortal()
     }
+    // Las versiones de los plugins se declaran AQUI y en ningun otro sitio.
+    // Si se repiten en build.gradle falla con:
+    // "Plugin request for plugin already on the classpath must not include a version"
     plugins {
         id 'com.android.application' version '8.7.3'
+        id 'org.jetbrains.kotlin.android' version '2.0.21'
     }
 }
 
 dependencyResolutionManagement {
+    // Prohibe declarar repositorios dentro de app/build.gradle.
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
@@ -17,6 +22,7 @@ dependencyResolutionManagement {
     }
 }
 
+// Nombre interno del proyecto Gradle. Solo minusculas, numeros y guiones.
 rootProject.name = 'marcador-elite'
 
 include ':app'

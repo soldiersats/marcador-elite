@@ -1,7 +1,13 @@
 name = "bet-king"
-main = "worker.js"
+main = "worker/worker.js"
 compatibility_date = "2026-11-27"
 
+# Contador global de 5 llamadas/dia + cache de CSV, de fixtures y de respuesta en KV.
+# Namespace ya creado en la cuenta: marcador-elite-cache
 [[kv_namespaces]]
 binding = "MARCADOR_KV"
 id = "2ecb467dd3d040638f6ff7e17f42c448"
+
+# El secreto APISPORTS_KEY NO va en este archivo.
+# Ya esta configurado en el Worker bet-king (Settings > Variables and Secrets).
+# Si alguna vez lo pones por CLI:  wrangler secret put APISPORTS_KEY

@@ -63,7 +63,7 @@ android {
 }
 
 dependencies {
-    // Esta app de referencia no usa librerias externas: HttpURLConnection y
-    // org.json ya vienen en Android. Si tu proyecto ya tiene dependencias
-    // (appcompat, material, recyclerview...), mantenlas aqui.
+    // OkHttp: permite forzar la resolucion a IPv4. Chrome cae solo a IPv4 cuando
+    // el IPv6 del operador esta roto; HttpURLConnection no, y da "Connection reset".
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }

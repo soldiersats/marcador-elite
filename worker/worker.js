@@ -1,173 +1,282 @@
-/**
- * MARCADOR ELITE - Worker 5.3 KV
- * Estadisticas: football-data.co.uk (CSV publico, sin clave, sin cuota)
- * Calendario:   API-Football /fixtures (maximo 5 llamadas al dia, contador GLOBAL en KV)
- *
- * GET /health
- * GET /api/leagues
- * GET /api/today?date=YYYY-MM-DD[&fresh=1]
- * GET /api/predict?fixture=<id>
- * GET /api/diag[?reset=1][&api=1]   (sin &api=1 no toca API-Football)
- *
- * Secretos requeridos: APISPORTS_KEY
- * Binding requerido:   MARCADOR_KV (KV namespace)
- */
+var __defProp = Object.defineProperty;
+var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
-const VERSION = "5.3.1 KV";
-const FDCO = "https://www.football-data.co.uk/mmz4281";
-const FDCO_NEW = "https://www.football-data.co.uk/new";
-const API = "https://v3.football.api-sports.io";
-const TZ = "Europe/Berlin";
-const MAX_GOALS = 7;
-
-/* Mitad del limite anterior: 5 llamadas reales al dia */
-const DAILY_LIMIT = 5;
-
-/* Cache de fixtures de API-Football: 12 h */
-const FIXTURE_TTL = 43200;
-
-/* Cache de CSV: 12 h */
-const CSV_TTL = 43200;
-
-/* ---------------- Ligas cubiertas ---------------- */
-
-const LEAGUES = [
-  { code: "E0",  api: 39,  name: "Premier League",        country: "England" },
-  { code: "E1",  api: 40,  name: "Championship",          country: "England" },
-  { code: "E2",  api: 41,  name: "League One",            country: "England" },
-  { code: "E3",  api: 42,  name: "League Two",            country: "England" },
-  { code: "EC",  api: 43,  name: "National League",       country: "England" },
-  { code: "SC0", api: 179, name: "Scottish Premiership",  country: "Scotland" },
+// worker/worker.js
+var VERSION = "5.3.1 KV";
+var FDCO = "https://www.football-data.co.uk/mmz4281";
+var FDCO_NEW = "https://www.football-data.co.uk/new";
+var API = "https://v3.football.api-sports.io";
+var TZ = "Europe/Berlin";
+var MAX_GOALS = 7;
+var DAILY_LIMIT = 5;
+var FIXTURE_TTL = 43200;
+var CSV_TTL = 43200;
+var LEAGUES = [
+  { code: "E0", api: 39, name: "Premier League", country: "England" },
+  { code: "E1", api: 40, name: "Championship", country: "England" },
+  { code: "E2", api: 41, name: "League One", country: "England" },
+  { code: "E3", api: 42, name: "League Two", country: "England" },
+  { code: "EC", api: 43, name: "National League", country: "England" },
+  { code: "SC0", api: 179, name: "Scottish Premiership", country: "Scotland" },
   { code: "SC1", api: 180, name: "Scottish Championship", country: "Scotland" },
-  { code: "SC2", api: 181, name: "Scottish League One",   country: "Scotland" },
-  { code: "SC3", api: 182, name: "Scottish League Two",   country: "Scotland" },
-  { code: "D1",  api: 78,  name: "Bundesliga",            country: "Germany" },
-  { code: "D2",  api: 79,  name: "2. Bundesliga",         country: "Germany" },
-  { code: "I1",  api: 135, name: "Serie A",               country: "Italy" },
-  { code: "I2",  api: 136, name: "Serie B",               country: "Italy" },
-  { code: "SP1", api: 140, name: "La Liga",               country: "Spain" },
-  { code: "SP2", api: 141, name: "La Liga 2",             country: "Spain" },
-  { code: "F1",  api: 61,  name: "Ligue 1",               country: "France" },
-  { code: "F2",  api: 62,  name: "Ligue 2",               country: "France" },
-  { code: "N1",  api: 88,  name: "Eredivisie",            country: "Netherlands" },
-  { code: "B1",  api: 144, name: "Belgian Pro League",    country: "Belgium" },
-  { code: "P1",  api: 94,  name: "Primeira Liga",         country: "Portugal" },
-  { code: "T1",  api: 203, name: "Super Lig",             country: "Turkey" },
-  { code: "G1",  api: 197, name: "Super League Greece",   country: "Greece" },
-  { code: "ARG", api: 128, name: "Liga Profesional",      country: "Argentina" },
-  { code: "AUT", api: 218, name: "Bundesliga",            country: "Austria" },
-  { code: "BRA", api: 71,  name: "Serie A",               country: "Brazil" },
-  { code: "CHN", api: 169, name: "Super League",          country: "China" },
-  { code: "DNK", api: 119, name: "Superliga",             country: "Denmark" },
-  { code: "FIN", api: 244, name: "Veikkausliiga",         country: "Finland" },
-  { code: "IRL", api: 357, name: "Premier Division",      country: "Ireland" },
-  { code: "JPN", api: 98,  name: "J1 League",             country: "Japan" },
-  { code: "MEX", api: 262, name: "Liga MX",               country: "Mexico" },
-  { code: "NOR", api: 103, name: "Eliteserien",           country: "Norway" },
-  { code: "POL", api: 106, name: "Ekstraklasa",           country: "Poland" },
-  { code: "ROU", api: 283, name: "Liga I",                country: "Romania" },
-  { code: "RUS", api: 235, name: "Premier League",        country: "Russia" },
-  { code: "SWE", api: 113, name: "Allsvenskan",           country: "Sweden" },
-  { code: "SWZ", api: 207, name: "Super League",          country: "Switzerland" },
-  { code: "USA", api: 253, name: "Major League Soccer",   country: "USA" }
+  { code: "SC2", api: 181, name: "Scottish League One", country: "Scotland" },
+  { code: "SC3", api: 182, name: "Scottish League Two", country: "Scotland" },
+  { code: "D1", api: 78, name: "Bundesliga", country: "Germany" },
+  { code: "D2", api: 79, name: "2. Bundesliga", country: "Germany" },
+  { code: "I1", api: 135, name: "Serie A", country: "Italy" },
+  { code: "I2", api: 136, name: "Serie B", country: "Italy" },
+  { code: "SP1", api: 140, name: "La Liga", country: "Spain" },
+  { code: "SP2", api: 141, name: "La Liga 2", country: "Spain" },
+  { code: "F1", api: 61, name: "Ligue 1", country: "France" },
+  { code: "F2", api: 62, name: "Ligue 2", country: "France" },
+  { code: "N1", api: 88, name: "Eredivisie", country: "Netherlands" },
+  { code: "B1", api: 144, name: "Belgian Pro League", country: "Belgium" },
+  { code: "P1", api: 94, name: "Primeira Liga", country: "Portugal" },
+  { code: "T1", api: 203, name: "Super Lig", country: "Turkey" },
+  { code: "G1", api: 197, name: "Super League Greece", country: "Greece" },
+  { code: "ARG", api: 128, name: "Liga Profesional", country: "Argentina" },
+  { code: "AUT", api: 218, name: "Bundesliga", country: "Austria" },
+  { code: "BRA", api: 71, name: "Serie A", country: "Brazil" },
+  { code: "CHN", api: 169, name: "Super League", country: "China" },
+  { code: "DNK", api: 119, name: "Superliga", country: "Denmark" },
+  { code: "FIN", api: 244, name: "Veikkausliiga", country: "Finland" },
+  { code: "IRL", api: 357, name: "Premier Division", country: "Ireland" },
+  { code: "JPN", api: 98, name: "J1 League", country: "Japan" },
+  { code: "MEX", api: 262, name: "Liga MX", country: "Mexico" },
+  { code: "NOR", api: 103, name: "Eliteserien", country: "Norway" },
+  { code: "POL", api: 106, name: "Ekstraklasa", country: "Poland" },
+  { code: "ROU", api: 283, name: "Liga I", country: "Romania" },
+  { code: "RUS", api: 235, name: "Premier League", country: "Russia" },
+  { code: "SWE", api: 113, name: "Allsvenskan", country: "Sweden" },
+  { code: "SWZ", api: 207, name: "Super League", country: "Switzerland" },
+  { code: "USA", api: 253, name: "Major League Soccer", country: "USA" }
 ];
-
-const BY_API = new Map(LEAGUES.map(l => [l.api, l]));
-
-/* Ligas que viven en /new/ y no en /mmz4281/ */
-const NEW_LEAGUES = new Set(["ARG", "AUT", "BRA", "CHN", "DNK", "FIN", "IRL", "JPN", "MEX", "NOR", "POL", "ROU", "RUS", "SWE", "SWZ", "USA"]);
-
-/* ---------------- Alias API-Football -> football-data.co.uk ---------------- */
-
-const ALIASES = {
-  "manchester united": "Man United", "manchester city": "Man City",
-  "newcastle": "Newcastle", "newcastle united": "Newcastle",
-  "nottingham forest": "Nott'm Forest", "tottenham": "Tottenham",
-  "wolverhampton wanderers": "Wolves", "wolves": "Wolves",
-  "west ham": "West Ham", "west ham united": "West Ham",
-  "brighton": "Brighton", "brighton & hove albion": "Brighton",
-  "sheffield united": "Sheffield United", "sheffield wednesday": "Sheffield Weds",
-  "queens park rangers": "QPR", "west bromwich albion": "West Brom", "west brom": "West Brom",
-  "stoke": "Stoke", "stoke city": "Stoke", "swansea": "Swansea", "swansea city": "Swansea",
-  "hull": "Hull", "hull city": "Hull", "cardiff": "Cardiff", "cardiff city": "Cardiff",
-  "leeds": "Leeds", "leeds united": "Leeds", "norwich": "Norwich", "norwich city": "Norwich",
-  "ipswich": "Ipswich", "ipswich town": "Ipswich",
-  "blackburn": "Blackburn", "blackburn rovers": "Blackburn",
-  "bolton": "Bolton", "bolton wanderers": "Bolton",
-  "preston": "Preston", "preston north end": "Preston",
-  "millwall": "Millwall", "middlesbrough": "Middlesbrough",
-  "coventry": "Coventry", "coventry city": "Coventry",
-  "liverpool": "Liverpool", "everton": "Everton", "arsenal": "Arsenal", "chelsea": "Chelsea",
-  "aston villa": "Aston Villa", "crystal palace": "Crystal Palace",
-  "bournemouth": "Bournemouth", "afc bournemouth": "Bournemouth",
-  "burnley": "Burnley", "sunderland": "Sunderland", "fulham": "Fulham", "brentford": "Brentford",
-  "luton": "Luton", "luton town": "Luton",
-  "birmingham": "Birmingham", "birmingham city": "Birmingham",
-  "derby": "Derby", "derby county": "Derby", "portsmouth": "Portsmouth",
-  "southampton": "Southampton", "watford": "Watford", "reading": "Reading",
-  "wigan": "Wigan", "wigan athletic": "Wigan", "barnsley": "Barnsley",
-  "rotherham": "Rotherham", "rotherham united": "Rotherham",
-  "doncaster": "Doncaster", "doncaster rovers": "Doncaster",
-  "tranmere": "Tranmere", "tranmere rovers": "Tranmere",
-  "bristol city": "Bristol City", "bristol rovers": "Bristol Rovers",
-  "peterborough": "Peterborough", "peterborough united": "Peterborough",
-  "oxford": "Oxford", "oxford united": "Oxford Utd",
-  "cambridge": "Cambridge", "cambridge united": "Cambridge",
-  "charlton": "Charlton", "charlton athletic": "Charlton",
-  "milton keynes dons": "Milton Keynes Dons", "mk dons": "Milton Keynes Dons",
-  "wrexham": "Wrexham", "stockport": "Stockport", "stockport county": "Stockport",
-  "salford city": "Salford", "salford": "Salford",
-  "forest green": "Forest Green", "forest green rovers": "Forest Green",
-  "ac milan": "Milan", "milan": "Milan", "inter": "Inter",
-  "internazionale": "Inter", "internazionale milano": "Inter",
-  "juventus": "Juventus", "napoli": "Napoli", "roma": "Roma", "as roma": "Roma",
-  "lazio": "Lazio", "atalanta": "Atalanta", "fiorentina": "Fiorentina",
-  "torino": "Torino", "bologna": "Bologna", "udinese": "Udinese", "genoa": "Genoa",
-  "cagliari": "Cagliari", "lecce": "Lecce", "verona": "Verona", "hellas verona": "Verona",
-  "empoli": "Empoli", "parma": "Parma", "como": "Como", "venezia": "Venezia",
-  "monza": "Monza", "sassuolo": "Sassuolo", "salernitana": "Salernitana", "frosinone": "Frosinone",
-  "bayern munich": "Bayern Munich", "bayern": "Bayern Munich",
-  "borussia dortmund": "Dortmund", "dortmund": "Dortmund",
-  "rb leipzig": "RB Leipzig", "leipzig": "RB Leipzig",
-  "bayer leverkusen": "Leverkusen", "leverkusen": "Leverkusen",
-  "eintracht frankfurt": "Ein Frankfurt", "frankfurt": "Ein Frankfurt",
-  "borussia monchengladbach": "M'gladbach", "monchengladbach": "M'gladbach",
-  "werder bremen": "Werder Bremen", "wolfsburg": "Wolfsburg", "vfl wolfsburg": "Wolfsburg",
-  "mainz": "Mainz", "mainz 05": "Mainz", "augsburg": "Augsburg", "freiburg": "Freiburg",
-  "hoffenheim": "Hoffenheim", "union berlin": "Union Berlin", "stuttgart": "Stuttgart",
-  "bochum": "Bochum", "heidenheim": "Heidenheim",
-  "koln": "FC Koln", "cologne": "FC Koln", "1. fc koln": "FC Koln", "darmstadt": "Darmstadt",
-  "paris saint germain": "Paris SG", "psg": "Paris SG",
-  "marseille": "Marseille", "olympique marseille": "Marseille",
-  "lyon": "Lyon", "olympique lyonnais": "Lyon", "monaco": "Monaco", "lille": "Lille",
-  "nice": "Nice", "lens": "Lens", "rennes": "Rennes", "nantes": "Nantes",
-  "strasbourg": "Strasbourg", "montpellier": "Montpellier", "toulouse": "Toulouse",
-  "reims": "Reims", "brest": "Brest", "auxerre": "Auxerre", "angers": "Angers",
-  "le havre": "Le Havre", "saint etienne": "St Etienne",
-  "real madrid": "Real Madrid", "barcelona": "Barcelona",
-  "atletico madrid": "Ath Madrid", "atletico": "Ath Madrid",
-  "sevilla": "Sevilla", "real betis": "Betis", "betis": "Betis",
-  "real sociedad": "Sociedad", "athletic bilbao": "Ath Bilbao", "athletic club": "Ath Bilbao",
-  "valencia": "Valencia", "villarreal": "Villarreal", "girona": "Girona", "osasuna": "Osasuna",
-  "celta vigo": "Celta", "celta": "Celta", "mallorca": "Mallorca",
-  "rayo vallecano": "Vallecano", "getafe": "Getafe", "alaves": "Alaves",
-  "las palmas": "Las Palmas", "espanyol": "Espanol", "leganes": "Leganes",
-  "valladolid": "Valladolid", "elche": "Elche",
-  "ajax": "Ajax", "psv": "PSV Eindhoven", "psv eindhoven": "PSV Eindhoven",
-  "feyenoord": "Feyenoord", "az alkmaar": "AZ Alkmaar", "twente": "Twente", "utrecht": "Utrecht",
-  "benfica": "Benfica", "porto": "Porto", "fc porto": "Porto",
-  "sporting cp": "Sp Lisbon", "sporting lisbon": "Sp Lisbon",
-  "braga": "Braga", "vitoria guimaraes": "Guimaraes",
-  "galatasaray": "Galatasaray", "fenerbahce": "Fenerbahce",
-  "besiktas": "Besiktas", "trabzonspor": "Trabzonspor",
-  "olympiacos": "Olympiakos", "olympiakos": "Olympiakos",
-  "panathinaikos": "Panathinaikos", "aek athens": "AEK", "paok": "PAOK",
-  "celtic": "Celtic", "rangers": "Rangers",
-  "club brugge": "Club Brugge", "anderlecht": "Anderlecht", "gent": "Gent", "genk": "Genk"
+var BY_API = new Map(LEAGUES.map((l) => [l.api, l]));
+var NEW_LEAGUES = /* @__PURE__ */ new Set(["ARG", "AUT", "BRA", "CHN", "DNK", "FIN", "IRL", "JPN", "MEX", "NOR", "POL", "ROU", "RUS", "SWE", "SWZ", "USA"]);
+var ALIASES = {
+  "manchester united": "Man United",
+  "manchester city": "Man City",
+  "newcastle": "Newcastle",
+  "newcastle united": "Newcastle",
+  "nottingham forest": "Nott'm Forest",
+  "tottenham": "Tottenham",
+  "wolverhampton wanderers": "Wolves",
+  "wolves": "Wolves",
+  "west ham": "West Ham",
+  "west ham united": "West Ham",
+  "brighton": "Brighton",
+  "brighton & hove albion": "Brighton",
+  "sheffield united": "Sheffield United",
+  "sheffield wednesday": "Sheffield Weds",
+  "queens park rangers": "QPR",
+  "west bromwich albion": "West Brom",
+  "west brom": "West Brom",
+  "stoke": "Stoke",
+  "stoke city": "Stoke",
+  "swansea": "Swansea",
+  "swansea city": "Swansea",
+  "hull": "Hull",
+  "hull city": "Hull",
+  "cardiff": "Cardiff",
+  "cardiff city": "Cardiff",
+  "leeds": "Leeds",
+  "leeds united": "Leeds",
+  "norwich": "Norwich",
+  "norwich city": "Norwich",
+  "ipswich": "Ipswich",
+  "ipswich town": "Ipswich",
+  "blackburn": "Blackburn",
+  "blackburn rovers": "Blackburn",
+  "bolton": "Bolton",
+  "bolton wanderers": "Bolton",
+  "preston": "Preston",
+  "preston north end": "Preston",
+  "millwall": "Millwall",
+  "middlesbrough": "Middlesbrough",
+  "coventry": "Coventry",
+  "coventry city": "Coventry",
+  "liverpool": "Liverpool",
+  "everton": "Everton",
+  "arsenal": "Arsenal",
+  "chelsea": "Chelsea",
+  "aston villa": "Aston Villa",
+  "crystal palace": "Crystal Palace",
+  "bournemouth": "Bournemouth",
+  "afc bournemouth": "Bournemouth",
+  "burnley": "Burnley",
+  "sunderland": "Sunderland",
+  "fulham": "Fulham",
+  "brentford": "Brentford",
+  "luton": "Luton",
+  "luton town": "Luton",
+  "birmingham": "Birmingham",
+  "birmingham city": "Birmingham",
+  "derby": "Derby",
+  "derby county": "Derby",
+  "portsmouth": "Portsmouth",
+  "southampton": "Southampton",
+  "watford": "Watford",
+  "reading": "Reading",
+  "wigan": "Wigan",
+  "wigan athletic": "Wigan",
+  "barnsley": "Barnsley",
+  "rotherham": "Rotherham",
+  "rotherham united": "Rotherham",
+  "doncaster": "Doncaster",
+  "doncaster rovers": "Doncaster",
+  "tranmere": "Tranmere",
+  "tranmere rovers": "Tranmere",
+  "bristol city": "Bristol City",
+  "bristol rovers": "Bristol Rovers",
+  "peterborough": "Peterborough",
+  "peterborough united": "Peterborough",
+  "oxford": "Oxford",
+  "oxford united": "Oxford Utd",
+  "cambridge": "Cambridge",
+  "cambridge united": "Cambridge",
+  "charlton": "Charlton",
+  "charlton athletic": "Charlton",
+  "milton keynes dons": "Milton Keynes Dons",
+  "mk dons": "Milton Keynes Dons",
+  "wrexham": "Wrexham",
+  "stockport": "Stockport",
+  "stockport county": "Stockport",
+  "salford city": "Salford",
+  "salford": "Salford",
+  "forest green": "Forest Green",
+  "forest green rovers": "Forest Green",
+  "ac milan": "Milan",
+  "milan": "Milan",
+  "inter": "Inter",
+  "internazionale": "Inter",
+  "internazionale milano": "Inter",
+  "juventus": "Juventus",
+  "napoli": "Napoli",
+  "roma": "Roma",
+  "as roma": "Roma",
+  "lazio": "Lazio",
+  "atalanta": "Atalanta",
+  "fiorentina": "Fiorentina",
+  "torino": "Torino",
+  "bologna": "Bologna",
+  "udinese": "Udinese",
+  "genoa": "Genoa",
+  "cagliari": "Cagliari",
+  "lecce": "Lecce",
+  "verona": "Verona",
+  "hellas verona": "Verona",
+  "empoli": "Empoli",
+  "parma": "Parma",
+  "como": "Como",
+  "venezia": "Venezia",
+  "monza": "Monza",
+  "sassuolo": "Sassuolo",
+  "salernitana": "Salernitana",
+  "frosinone": "Frosinone",
+  "bayern munich": "Bayern Munich",
+  "bayern": "Bayern Munich",
+  "borussia dortmund": "Dortmund",
+  "dortmund": "Dortmund",
+  "rb leipzig": "RB Leipzig",
+  "leipzig": "RB Leipzig",
+  "bayer leverkusen": "Leverkusen",
+  "leverkusen": "Leverkusen",
+  "eintracht frankfurt": "Ein Frankfurt",
+  "frankfurt": "Ein Frankfurt",
+  "borussia monchengladbach": "M'gladbach",
+  "monchengladbach": "M'gladbach",
+  "werder bremen": "Werder Bremen",
+  "wolfsburg": "Wolfsburg",
+  "vfl wolfsburg": "Wolfsburg",
+  "mainz": "Mainz",
+  "mainz 05": "Mainz",
+  "augsburg": "Augsburg",
+  "freiburg": "Freiburg",
+  "hoffenheim": "Hoffenheim",
+  "union berlin": "Union Berlin",
+  "stuttgart": "Stuttgart",
+  "bochum": "Bochum",
+  "heidenheim": "Heidenheim",
+  "koln": "FC Koln",
+  "cologne": "FC Koln",
+  "1. fc koln": "FC Koln",
+  "darmstadt": "Darmstadt",
+  "paris saint germain": "Paris SG",
+  "psg": "Paris SG",
+  "marseille": "Marseille",
+  "olympique marseille": "Marseille",
+  "lyon": "Lyon",
+  "olympique lyonnais": "Lyon",
+  "monaco": "Monaco",
+  "lille": "Lille",
+  "nice": "Nice",
+  "lens": "Lens",
+  "rennes": "Rennes",
+  "nantes": "Nantes",
+  "strasbourg": "Strasbourg",
+  "montpellier": "Montpellier",
+  "toulouse": "Toulouse",
+  "reims": "Reims",
+  "brest": "Brest",
+  "auxerre": "Auxerre",
+  "angers": "Angers",
+  "le havre": "Le Havre",
+  "saint etienne": "St Etienne",
+  "real madrid": "Real Madrid",
+  "barcelona": "Barcelona",
+  "atletico madrid": "Ath Madrid",
+  "atletico": "Ath Madrid",
+  "sevilla": "Sevilla",
+  "real betis": "Betis",
+  "betis": "Betis",
+  "real sociedad": "Sociedad",
+  "athletic bilbao": "Ath Bilbao",
+  "athletic club": "Ath Bilbao",
+  "valencia": "Valencia",
+  "villarreal": "Villarreal",
+  "girona": "Girona",
+  "osasuna": "Osasuna",
+  "celta vigo": "Celta",
+  "celta": "Celta",
+  "mallorca": "Mallorca",
+  "rayo vallecano": "Vallecano",
+  "getafe": "Getafe",
+  "alaves": "Alaves",
+  "las palmas": "Las Palmas",
+  "espanyol": "Espanol",
+  "leganes": "Leganes",
+  "valladolid": "Valladolid",
+  "elche": "Elche",
+  "ajax": "Ajax",
+  "psv": "PSV Eindhoven",
+  "psv eindhoven": "PSV Eindhoven",
+  "feyenoord": "Feyenoord",
+  "az alkmaar": "AZ Alkmaar",
+  "twente": "Twente",
+  "utrecht": "Utrecht",
+  "benfica": "Benfica",
+  "porto": "Porto",
+  "fc porto": "Porto",
+  "sporting cp": "Sp Lisbon",
+  "sporting lisbon": "Sp Lisbon",
+  "braga": "Braga",
+  "vitoria guimaraes": "Guimaraes",
+  "galatasaray": "Galatasaray",
+  "fenerbahce": "Fenerbahce",
+  "besiktas": "Besiktas",
+  "trabzonspor": "Trabzonspor",
+  "olympiacos": "Olympiakos",
+  "olympiakos": "Olympiakos",
+  "panathinaikos": "Panathinaikos",
+  "aek athens": "AEK",
+  "paok": "PAOK",
+  "celtic": "Celtic",
+  "rangers": "Rangers",
+  "club brugge": "Club Brugge",
+  "anderlecht": "Anderlecht",
+  "gent": "Gent",
+  "genk": "Genk"
 };
-
-/* ---------------- Utilidades ---------------- */
-
 function json(data, status = 200) {
   return new Response(JSON.stringify(data, null, 2), {
     status,
@@ -178,121 +287,104 @@ function json(data, status = 200) {
     }
   });
 }
-
+__name(json, "json");
 function norm(s) {
-  return String(s || "")
-    .toLowerCase()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/\b(fc|cf|sc|afc|ac|as|ss|ssc|us|cd|ud|sv|vfl|vfb|tsg|fsv|bk|if|ff|fk|sk)\b/g, " ")
-    .replace(/[^a-z0-9 ]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(fc|cf|sc|afc|ac|as|ss|ssc|us|cd|ud|sv|vfl|vfb|tsg|fsv|bk|if|ff|fk|sk)\b/g, " ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 }
-
+__name(norm, "norm");
 function resolveTeam(apiName) {
   return ALIASES[norm(apiName)] || apiName;
 }
-
+__name(resolveTeam, "resolveTeam");
 function todayISO() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(/* @__PURE__ */ new Date());
 }
-
+__name(todayISO, "todayISO");
 function seasonCode(d) {
   const y = d.getUTCFullYear();
   const m = d.getUTCMonth() + 1;
   const start = m >= 7 ? y : y - 1;
   return String(start % 100).padStart(2, "0") + String((start + 1) % 100).padStart(2, "0");
 }
-
-/* Segundos hasta las 00:00 UTC del dia siguiente (minimo 10 min) */
+__name(seasonCode, "seasonCode");
 function secondsUntilEndOfDayUTC() {
-  const now = new Date();
+  const now = /* @__PURE__ */ new Date();
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
-  return Math.max(600, Math.floor((end.getTime() - now.getTime()) / 1000));
+  return Math.max(600, Math.floor((end.getTime() - now.getTime()) / 1e3));
 }
-
-/* ---------------- KV: contador global + caches ---------------- */
-
-const memCache = new Map();
-
-const KV_CSV = "csv:";
-const KV_API = "api:";
-const KV_COUNTER = "counter:";
-const KV_RESP = "resp:";
-const KV_COOLDOWN = "cooldown:api";
-
-/* Si API-Football responde rateLimit, no se le vuelve a llamar durante 60 s */
-const COOLDOWN_SECONDS = 60;
-
+__name(secondsUntilEndOfDayUTC, "secondsUntilEndOfDayUTC");
+var memCache = /* @__PURE__ */ new Map();
+var KV_CSV = "csv:";
+var KV_API = "api:";
+var KV_COUNTER = "counter:";
+var KV_RESP = "resp:";
+var KV_COOLDOWN = "cooldown:api";
+var COOLDOWN_SECONDS = 60;
 async function kvGet(env, key, type) {
   if (!env.MARCADOR_KV) return null;
   try {
     return type ? await env.MARCADOR_KV.get(key, { type }) : await env.MARCADOR_KV.get(key);
-  } catch (_) { return null; }
+  } catch (_) {
+    return null;
+  }
 }
-
+__name(kvGet, "kvGet");
 async function kvPut(env, key, value, ttl) {
   if (!env.MARCADOR_KV) return;
   try {
-    await env.MARCADOR_KV.put(key, value, ttl ? { expirationTtl: ttl } : undefined);
-  } catch (_) {}
+    await env.MARCADOR_KV.put(key, value, ttl ? { expirationTtl: ttl } : void 0);
+  } catch (_) {
+  }
 }
-
-/* ---------------- CSV ---------------- */
-
+__name(kvPut, "kvPut");
 async function fetchCsv(url, env) {
   if (memCache.has(url)) return memCache.get(url);
-
   const hit = await kvGet(env, KV_CSV + url);
   if (hit) {
     memCache.set(url, hit);
     return hit;
   }
-
   const headers = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "Accept": "text/csv,text/plain,*/*"
   };
-
   let txt = null;
-
   try {
     const res = await fetch(url, { headers, cf: { cacheTtl: CSV_TTL, cacheEverything: true } });
     if (res.ok) txt = await res.text();
-  } catch (_) {}
-
+  } catch (_) {
+  }
   if (!txt || txt.length < 50) {
     try {
       const res = await fetch(url.replace(/^https:/, "http:"), { headers, cf: { cacheTtl: CSV_TTL, cacheEverything: true } });
       if (res.ok) txt = await res.text();
-    } catch (_) {}
+    } catch (_) {
+    }
   }
-
   if (!txt || txt.length < 50) {
     memCache.set(url, null);
     return null;
   }
-
   memCache.set(url, txt);
   await kvPut(env, KV_CSV + url, txt, CSV_TTL);
   return txt;
 }
-
+__name(fetchCsv, "fetchCsv");
 function parseCsv(text) {
   const lines = text.trim().split(/\r?\n/);
   if (lines.length < 2) return [];
-  const head = lines[0].split(",").map(s => s.trim());
+  const head = lines[0].split(",").map((s) => s.trim());
   const rows = [];
   for (let i = 1; i < lines.length; i++) {
     const parts = lines[i].split(",");
     if (parts.length < 4) continue;
     const o = {};
-    for (let j = 0; j < head.length; j++) o[head[j]] = parts[j] === undefined ? "" : parts[j].trim();
+    for (let j = 0; j < head.length; j++) o[head[j]] = parts[j] === void 0 ? "" : parts[j].trim();
     rows.push(o);
   }
   return rows;
 }
-
+__name(parseCsv, "parseCsv");
 function normalizeRows(raw) {
   if (!raw.length) return [];
   const isNew = Object.prototype.hasOwnProperty.call(raw[0], "Home");
@@ -303,7 +395,7 @@ function normalizeRows(raw) {
     const rawH = isNew ? r.HG : r.FTHG;
     const rawA = isNew ? r.AG : r.FTAG;
     if (!home || !away) continue;
-    if (rawH === undefined || rawH === "" || rawA === undefined || rawA === "") continue;
+    if (rawH === void 0 || rawH === "" || rawA === void 0 || rawA === "") continue;
     const fthg = Number(rawH);
     const ftag = Number(rawA);
     if (!Number.isFinite(fthg) || !Number.isFinite(ftag)) continue;
@@ -311,32 +403,34 @@ function normalizeRows(raw) {
   }
   return out;
 }
-
+__name(normalizeRows, "normalizeRows");
 async function loadLeague(code, date, env) {
-  const url = NEW_LEAGUES.has(code)
-    ? FDCO_NEW + "/" + code + ".csv"
-    : FDCO + "/" + seasonCode(date) + "/" + code + ".csv";
-
+  const url = NEW_LEAGUES.has(code) ? FDCO_NEW + "/" + code + ".csv" : FDCO + "/" + seasonCode(date) + "/" + code + ".csv";
   const txt = await fetchCsv(url, env);
   if (!txt) return [];
   return normalizeRows(parseCsv(txt));
 }
-
-/* ---------------- Modelo Poisson ---------------- */
-
+__name(loadLeague, "loadLeague");
 function pois(k, lambda) {
   if (lambda <= 0) return k === 0 ? 1 : 0;
   let p = Math.exp(-lambda);
   for (let i = 1; i <= k; i++) p *= lambda / i;
   return p;
 }
-
+__name(pois, "pois");
 function teamForm(rows, teamName) {
   const key = norm(teamName);
   let hg = 0, hc = 0, hn = 0, ag = 0, ac = 0, an = 0;
   for (const r of rows) {
-    if (norm(r.home) === key) { hg += r.fthg; hc += r.ftag; hn++; }
-    else if (norm(r.away) === key) { ag += r.fthg; ac += r.ftag; an++; }
+    if (norm(r.home) === key) {
+      hg += r.fthg;
+      hc += r.ftag;
+      hn++;
+    } else if (norm(r.away) === key) {
+      ag += r.fthg;
+      ac += r.ftag;
+      an++;
+    }
   }
   return {
     homePlayed: hn,
@@ -347,33 +441,33 @@ function teamForm(rows, teamName) {
     awayAgainst: an ? ac / an : null
   };
 }
-
+__name(teamForm, "teamForm");
 function leagueAverage(rows) {
-  if (!rows.length) return { home: 1.45, away: 1.20 };
+  if (!rows.length) return { home: 1.45, away: 1.2 };
   let h = 0, a = 0;
-  for (const r of rows) { h += r.fthg; a += r.ftag; }
+  for (const r of rows) {
+    h += r.fthg;
+    a += r.ftag;
+  }
   return { home: h / rows.length, away: a / rows.length };
 }
-
+__name(leagueAverage, "leagueAverage");
 function lambdas(rows, homeTeam, awayTeam) {
   const avg = leagueAverage(rows);
   const H = teamForm(rows, homeTeam);
   const A = teamForm(rows, awayTeam);
-
   const hAttack = H.homeFor ?? avg.home;
   const hDefence = H.homeAgainst ?? avg.away;
   const aAttack = A.awayFor ?? avg.away;
   const aDefence = A.awayAgainst ?? avg.home;
-
   const lh = 0.65 * ((hAttack + aDefence) / 2) + 0.35 * avg.home;
   const la = 0.65 * ((aAttack + hDefence) / 2) + 0.35 * avg.away;
-
   return {
     home: Math.max(0.15, Math.min(4.5, lh)),
     away: Math.max(0.15, Math.min(4.5, la))
   };
 }
-
+__name(lambdas, "lambdas");
 function scoreMatrix(lh, la) {
   const m = [];
   for (let i = 0; i <= MAX_GOALS; i++) {
@@ -382,7 +476,7 @@ function scoreMatrix(lh, la) {
   }
   return m;
 }
-
+__name(scoreMatrix, "scoreMatrix");
 function outcomeProbs(m) {
   let h = 0, d = 0, a = 0;
   for (let i = 0; i <= MAX_GOALS; i++) {
@@ -394,7 +488,7 @@ function outcomeProbs(m) {
   }
   return { home: h, draw: d, away: a };
 }
-
+__name(outcomeProbs, "outcomeProbs");
 function topScores(m, n) {
   const list = [];
   for (let i = 0; i <= MAX_GOALS; i++) {
@@ -405,12 +499,11 @@ function topScores(m, n) {
   list.sort((x, y) => y.p - x.p);
   return list.slice(0, n);
 }
-
+__name(topScores, "topScores");
 function topHtFt(lh, la, n) {
   const share1 = 0.45;
   const lh1 = lh * share1, la1 = la * share1;
   const lh2 = lh * (1 - share1), la2 = la * (1 - share1);
-
   const list = [];
   for (let h1 = 0; h1 <= 4; h1++) {
     for (let a1 = 0; a1 <= 4; a1++) {
@@ -420,7 +513,7 @@ function topHtFt(lh, la, n) {
         for (let a2 = 0; a2 <= 4; a2++) {
           const p = p1 * pois(h2, lh2) * pois(a2, la2);
           if (p < 1e-6) continue;
-          list.push({ ht: h1 + "-" + a1, ft: (h1 + h2) + "-" + (a1 + a2), p });
+          list.push({ ht: h1 + "-" + a1, ft: h1 + h2 + "-" + (a1 + a2), p });
         }
       }
     }
@@ -428,7 +521,7 @@ function topHtFt(lh, la, n) {
   list.sort((x, y) => y.p - x.p);
   return list.slice(0, n);
 }
-
+__name(topHtFt, "topHtFt");
 function analyse(rows, homeTeam, awayTeam) {
   const l = lambdas(rows, homeTeam, awayTeam);
   const m = scoreMatrix(l.home, l.away);
@@ -439,51 +532,41 @@ function analyse(rows, homeTeam, awayTeam) {
     probHome: Number(out.home.toFixed(4)),
     probDraw: Number(out.draw.toFixed(4)),
     probAway: Number(out.away.toFixed(4)),
-    topFt: topScores(m, 6).map(s => ({ ft: s.ft, p: Number(s.p.toFixed(4)) })),
-    topHtFt: topHtFt(l.home, l.away, 10).map(s => ({ ht: s.ht, ft: s.ft, p: Number(s.p.toFixed(4)) }))
+    topFt: topScores(m, 6).map((s) => ({ ft: s.ft, p: Number(s.p.toFixed(4)) })),
+    topHtFt: topHtFt(l.home, l.away, 10).map((s) => ({ ht: s.ht, ft: s.ft, p: Number(s.p.toFixed(4)) }))
   };
 }
-
-/* ---------------- API-Football con cache KV y limite diario global ---------------- */
-
+__name(analyse, "analyse");
 async function cooldownLeft(env) {
   const cd = await kvGet(env, KV_COOLDOWN, "json");
   if (!cd || !cd.until) return 0;
   const ms = Number(cd.until) - Date.now();
-  return ms > 0 ? Math.ceil(ms / 1000) : 0;
+  return ms > 0 ? Math.ceil(ms / 1e3) : 0;
 }
-
+__name(cooldownLeft, "cooldownLeft");
 async function startCooldown(env) {
   await kvPut(
     env,
     KV_COOLDOWN,
-    JSON.stringify({ until: Date.now() + COOLDOWN_SECONDS * 1000, at: new Date().toISOString() }),
+    JSON.stringify({ until: Date.now() + COOLDOWN_SECONDS * 1e3, at: (/* @__PURE__ */ new Date()).toISOString() }),
     COOLDOWN_SECONDS
   );
 }
-
+__name(startCooldown, "startCooldown");
 async function apiGet(path, env, ttl = FIXTURE_TTL) {
   const cacheKey = KV_API + path;
-
   const cached = await kvGet(env, cacheKey, "json");
   if (cached && Array.isArray(cached.response)) return cached.response;
-
-  /* Enfriamiento activo: se responde sin llamar a API-Football */
   const cd = await cooldownLeft(env);
   if (cd > 0) throw new Error("COOLDOWN:" + cd);
-
-  const day = new Date().toISOString().slice(0, 10);
+  const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const counterKey = KV_COUNTER + day;
-
   const used = Number(await kvGet(env, counterKey)) || 0;
   if (used >= DAILY_LIMIT) throw new Error("LIMITE_DIARIO");
-
   const apiKey = env.APISPORTS_KEY;
   if (!apiKey) throw new Error("Falta el secreto APISPORTS_KEY en el Worker");
-
   const res = await fetch(API + path, { headers: { "x-apisports-key": apiKey } });
   const body = await res.json().catch(() => ({}));
-
   if (!res.ok) {
     const detail = JSON.stringify(body.errors || body).slice(0, 300);
     if (res.status === 429 || /rateLimit|Too many requests/i.test(detail)) await startCooldown(env);
@@ -494,74 +577,60 @@ async function apiGet(path, env, ttl = FIXTURE_TTL) {
     if (/rateLimit|Too many requests/i.test(detail)) await startCooldown(env);
     throw new Error("API-Football: " + detail);
   }
-
   const response = body.response || [];
-
   await kvPut(env, counterKey, String(used + 1), 172800);
   if (ttl > 0) await kvPut(env, cacheKey, JSON.stringify({ response }), ttl);
-
   return response;
 }
-
-/* ---------------- Rutas ---------------- */
-
+__name(apiGet, "apiGet");
 async function leaguesRoute() {
   return {
     service: "MARCADOR ELITE",
     version: VERSION,
     source: "football-data.co.uk",
     count: LEAGUES.length,
-    leagues: LEAGUES.map(l => ({ code: l.code, name: l.name, country: l.country, apiId: l.api }))
+    leagues: LEAGUES.map((l) => ({ code: l.code, name: l.name, country: l.country, apiId: l.api }))
   };
 }
-
+__name(leaguesRoute, "leaguesRoute");
 async function todayRoute(url, env) {
   const dateStr = url.searchParams.get("date") || todayISO();
-  const date = new Date(dateStr + "T12:00:00Z");
+  const date = /* @__PURE__ */ new Date(dateStr + "T12:00:00Z");
   if (Number.isNaN(date.getTime())) {
     return { error: "bad_date", message: "Usa ?date=YYYY-MM-DD" };
   }
-
   const fresh = url.searchParams.get("fresh") === "1";
   const respKey = KV_RESP + "today:" + dateStr;
-
-  /* La app abre -> se sirve del KV sin gastar cuota ni recalcular */
   if (!fresh) {
     const cachedResp = await kvGet(env, respKey, "json");
     if (cachedResp && Array.isArray(cachedResp.matches)) {
       return Object.assign({}, cachedResp, { servedFrom: "kv" });
     }
   }
-
   const fixtures = await apiGet("/fixtures?date=" + dateStr, env);
   const found = fixtures.length;
-
-  const selected = fixtures.filter(f => BY_API.has(f.league?.id));
-  const csvCache = new Map();
+  const selected = fixtures.filter((f) => BY_API.has(f.league?.id));
+  const csvCache = /* @__PURE__ */ new Map();
   const matches = [];
-
   for (const f of selected) {
     const league = BY_API.get(f.league.id);
     const homeApi = f.teams?.home?.name || "";
     const awayApi = f.teams?.away?.name || "";
-
     if (!csvCache.has(league.code)) csvCache.set(league.code, await loadLeague(league.code, date, env));
     const rows = csvCache.get(league.code);
-
     const home = resolveTeam(homeApi);
     const away = resolveTeam(awayApi);
-
     let analysis = null;
     if (rows.length) {
-      try { analysis = analyse(rows, home, away); } catch (_) { analysis = null; }
+      try {
+        analysis = analyse(rows, home, away);
+      } catch (_) {
+        analysis = null;
+      }
     }
-
     const bestHtFt = analysis?.topHtFt?.[0] || null;
     const bestFt = analysis?.topFt?.[0] || null;
-    const confidence = analysis
-      ? Math.max(analysis.probHome, analysis.probDraw, analysis.probAway)
-      : 0;
-
+    const confidence = analysis ? Math.max(analysis.probHome, analysis.probDraw, analysis.probAway) : 0;
     matches.push({
       id: f.fixture?.id ?? null,
       league: league.code,
@@ -581,13 +650,11 @@ async function todayRoute(url, env) {
       ftScore: bestFt ? bestFt.ft : null,
       ftProbability: bestFt ? +(bestFt.p * 100).toFixed(1) : 0,
       confidence: +(confidence * 100).toFixed(1),
-      ...(analysis || {})
+      ...analysis || {}
     });
   }
-
-  const visible = matches.filter(m => m.hasStats);
+  const visible = matches.filter((m) => m.hasStats);
   visible.sort((a, b) => b.confidence - a.confidence);
-
   const payload = {
     service: "MARCADOR ELITE",
     version: VERSION,
@@ -596,25 +663,20 @@ async function todayRoute(url, env) {
     matchesFound: found,
     matchesSelected: visible.length,
     servedFrom: "live",
-    cachedAt: new Date().toISOString(),
+    cachedAt: (/* @__PURE__ */ new Date()).toISOString(),
     note: "Solo se listan partidos de ligas cubiertas por football-data.co.uk. El analisis se calcula con los CSV historicos, sin gastar cuota.",
     matches: visible
   };
-
-  /* Se guarda en KV hasta el final del dia: las siguientes aperturas no gastan cuota */
   await kvPut(env, respKey, JSON.stringify(payload), secondsUntilEndOfDayUTC());
-
   return payload;
 }
-
+__name(todayRoute, "todayRoute");
 async function predictRoute(url, env) {
   const id = url.searchParams.get("fixture");
   if (!id) return { error: "missing_fixture", message: "Usa ?fixture=<id>" };
-
   const fixtures = await apiGet("/fixtures?id=" + id, env);
   const f = fixtures[0];
   if (!f) return { error: "not_found", message: "No existe el partido " + id };
-
   const league = BY_API.get(f.league?.id);
   if (!league) {
     return {
@@ -623,12 +685,10 @@ async function predictRoute(url, env) {
       leagueId: f.league?.id ?? null
     };
   }
-
   const date = new Date(f.fixture?.date || Date.now());
   const rows = await loadLeague(league.code, date, env);
   const home = resolveTeam(f.teams?.home?.name || "");
   const away = resolveTeam(f.teams?.away?.name || "");
-
   return {
     service: "MARCADOR ELITE",
     version: VERSION,
@@ -644,33 +704,25 @@ async function predictRoute(url, env) {
     homeLogo: f.teams?.home?.logo ?? null,
     awayLogo: f.teams?.away?.logo ?? null,
     historyRows: rows.length,
-    ...(rows.length ? analyse(rows, home, away) : { error: "no_csv_data" })
+    ...rows.length ? analyse(rows, home, away) : { error: "no_csv_data" }
   };
 }
-
-/* ---------------- Diagnostico ---------------- */
-
+__name(predictRoute, "predictRoute");
 async function diagRoute(url, env) {
-  const day = new Date().toISOString().slice(0, 10);
+  const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const counterKey = KV_COUNTER + day;
-
   const out = {
     service: "MARCADOR ELITE",
     version: VERSION,
-    time: new Date().toISOString(),
+    time: (/* @__PURE__ */ new Date()).toISOString(),
     checks: {}
   };
-
   out.checks.bindings = {
     APISPORTS_KEY: Boolean(env.APISPORTS_KEY),
     MARCADOR_KV: Boolean(env.MARCADOR_KV)
   };
-
   const cdLeft = await cooldownLeft(env);
-  out.checks.cooldown = cdLeft > 0
-    ? { active: true, secondsLeft: cdLeft }
-    : { active: false };
-
+  out.checks.cooldown = cdLeft > 0 ? { active: true, secondsLeft: cdLeft } : { active: false };
   const used = Number(await kvGet(env, counterKey)) || 0;
   if (url.searchParams.get("reset") === "1") {
     await kvPut(env, counterKey, "0", 172800);
@@ -678,32 +730,21 @@ async function diagRoute(url, env) {
   } else {
     out.checks.localCounter = { day, used, limit: DAILY_LIMIT, remaining: Math.max(0, DAILY_LIMIT - used) };
   }
-
-  /*
-   * API-Football se consulta SOLO con ?api=1.
-   * El endpoint /status tambien cuenta como peticion en el plan gratuito, asi que
-   * /api/diag debe ser gratis por defecto: se puede abrir sin miedo.
-   */
   if (url.searchParams.get("api") === "1") {
     try {
       const res = await fetch(API + "/status", { headers: { "x-apisports-key": env.APISPORTS_KEY || "" } });
       const body = await res.json().catch(() => ({}));
       const errs = body?.errors ?? null;
       const errTxt = errs ? JSON.stringify(errs) : "";
-
-      /* Un rateLimit aqui tambien frena las siguientes llamadas */
       if (res.status === 429 || /rateLimit|Too many requests/i.test(errTxt)) {
         await startCooldown(env);
       }
-
-      /* Si la llamada fue buena, se cuenta como una de las del dia */
       const ok = res.ok && !(errs && Object.keys(errs).length);
       if (ok) {
         await kvPut(env, counterKey, String(used + 1), 172800);
         out.checks.localCounter.used = used + 1;
         out.checks.localCounter.remaining = Math.max(0, DAILY_LIMIT - (used + 1));
       }
-
       out.checks.apiFootball = {
         httpStatus: res.status,
         requests: body?.response?.requests ?? null,
@@ -719,26 +760,21 @@ async function diagRoute(url, env) {
       hint: "anade ?api=1 para consultar API-Football (gasta 1 llamada del contador)"
     };
   }
-
   try {
     const list = await env.MARCADOR_KV.list({ limit: 50 });
     out.checks.kv = {
       totalKeysListed: list.keys.length,
-      keys: list.keys.map(k => k.name)
+      keys: list.keys.map((k) => k.name)
     };
   } catch (e) {
     out.checks.kv = { error: String(e && e.message ? e.message : e) };
   }
-
   return out;
 }
-
-/* ---------------- Entrada ---------------- */
-
-export default {
+__name(diagRoute, "diagRoute");
+var worker_default = {
   async fetch(request, env) {
     const url = new URL(request.url);
-
     if (request.method === "OPTIONS") {
       return new Response(null, {
         headers: {
@@ -748,7 +784,6 @@ export default {
         }
       });
     }
-
     try {
       switch (url.pathname.replace(/\/+$/, "") || "/") {
         case "/":
@@ -758,7 +793,7 @@ export default {
             endpoints: ["/health", "/api/leagues", "/api/today?date=YYYY-MM-DD", "/api/predict?fixture=<id>", "/api/diag"]
           });
         case "/health":
-          return json({ ok: true, service: "MARCADOR ELITE", version: VERSION, time: new Date().toISOString() });
+          return json({ ok: true, service: "MARCADOR ELITE", version: VERSION, time: (/* @__PURE__ */ new Date()).toISOString() });
         case "/api/leagues":
           return json(await leaguesRoute());
         case "/api/today":
@@ -786,13 +821,13 @@ export default {
       const rate = /rateLimit|Too many requests|per minute/i.test(msg);
       return json({
         error: daily ? "daily_limit" : rate ? "rate_limited" : "internal",
-        message: daily
-          ? "Limite diario de " + DAILY_LIMIT + " consultas alcanzado. Vuelve manana o mira /api/diag."
-          : rate
-            ? "API-Football ha rechazado la peticion por limite de peticiones. Espera un minuto y reintenta."
-            : msg,
+        message: daily ? "Limite diario de " + DAILY_LIMIT + " consultas alcanzado. Vuelve manana o mira /api/diag." : rate ? "API-Football ha rechazado la peticion por limite de peticiones. Espera un minuto y reintenta." : msg,
         raw: msg
       }, daily || rate ? 429 : 500);
     }
   }
-}
+};
+export {
+  worker_default as default
+};
+//# sourceMappingURL=worker.js.map

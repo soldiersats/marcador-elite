@@ -1,14 +1,3 @@
-/ Raiz del proyecto.
-//
-// Este archivo NO declara plugins ni versiones: la version de AGP vive en
-// settings.gradle (bloque pluginManagement.plugins). Declararla en los dos
-// sitios rompe el build.
-//
-// Tampoco declara repositories: settings.gradle usa
-// RepositoriesMode.FAIL_ON_PROJECT_REPOS, que prohibe repositorios por proyecto.
-//
-// Puede quedarse vacio. Se mantiene porque algunas herramientas esperan que exista.
-
 tasks.register('clean', Delete) {
     delete rootProject.layout.buildDirectory
 }

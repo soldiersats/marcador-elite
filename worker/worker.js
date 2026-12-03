@@ -7,13 +7,13 @@
  * GET /api/leagues
  * GET /api/today?date=YYYY-MM-DD[&fresh=1]
  * GET /api/predict?fixture=<id>
- * GET /api/diag[?reset=1]
+ * GET /api/diag[?reset=1][&api=1]   (sin &api=1 no toca API-Football)
  *
  * Secretos requeridos: APISPORTS_KEY
  * Binding requerido:   MARCADOR_KV (KV namespace)
  */
 
-const VERSION = "5.3 KV";
+const VERSION = "5.3.1 KV";
 const FDCO = "https://www.football-data.co.uk/mmz4281";
 const FDCO_NEW = "https://www.football-data.co.uk/new";
 const API = "https://v3.football.api-sports.io";
@@ -648,7 +648,7 @@ async function predictRoute(url, env) {
   };
 }
 
-/* ---------------- Diagnostico (no consume cuota) ---------------- */
+/* ---------------- Diagnostico ---------------- */
 
 async function diagRoute(url, env) {
   const day = new Date().toISOString().slice(0, 10);
@@ -679,18 +679,45 @@ async function diagRoute(url, env) {
     out.checks.localCounter = { day, used, limit: DAILY_LIMIT, remaining: Math.max(0, DAILY_LIMIT - used) };
   }
 
-  /* /status de API-Football NO consume cuota */
-  try {
-    const res = await fetch(API + "/status", { headers: { "x-apisports-key": env.APISPORTS_KEY || "" } });
-    const body = await res.json().catch(() => ({}));
+  /*
+   * API-Football se consulta SOLO con ?api=1.
+   * El endpoint /status tambien cuenta como peticion en el plan gratuito, asi que
+   * /api/diag debe ser gratis por defecto: se puede abrir sin miedo.
+   */
+  if (url.searchParams.get("api") === "1") {
+    try {
+      const res = await fetch(API + "/status", { headers: { "x-apisports-key": env.APISPORTS_KEY || "" } });
+      const body = await res.json().catch(() => ({}));
+      const errs = body?.errors ?? null;
+      const errTxt = errs ? JSON.stringify(errs) : "";
+
+      /* Un rateLimit aqui tambien frena las siguientes llamadas */
+      if (res.status === 429 || /rateLimit|Too many requests/i.test(errTxt)) {
+        await startCooldown(env);
+      }
+
+      /* Si la llamada fue buena, se cuenta como una de las del dia */
+      const ok = res.ok && !(errs && Object.keys(errs).length);
+      if (ok) {
+        await kvPut(env, counterKey, String(used + 1), 172800);
+        out.checks.localCounter.used = used + 1;
+        out.checks.localCounter.remaining = Math.max(0, DAILY_LIMIT - (used + 1));
+      }
+
+      out.checks.apiFootball = {
+        httpStatus: res.status,
+        requests: body?.response?.requests ?? null,
+        subscription: body?.response?.subscription ?? null,
+        errors: errs
+      };
+    } catch (e) {
+      out.checks.apiFootball = { error: String(e && e.message ? e.message : e) };
+    }
+  } else {
     out.checks.apiFootball = {
-      httpStatus: res.status,
-      requests: body?.response?.requests ?? null,
-      subscription: body?.response?.subscription ?? null,
-      errors: body?.errors ?? null
+      skipped: true,
+      hint: "anade ?api=1 para consultar API-Football (gasta 1 llamada del contador)"
     };
-  } catch (e) {
-    out.checks.apiFootball = { error: String(e && e.message ? e.message : e) };
   }
 
   try {

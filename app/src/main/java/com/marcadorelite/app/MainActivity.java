@@ -15,8 +15,10 @@ import java.net.InetAddress;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
@@ -34,8 +36,6 @@ public class MainActivity extends Activity {
     private final String baseUrl = BuildConfig.WORKER_BASE_URL.replaceAll("/+$", "");
     private TextView out;
 
-    /* IPv4 forzado: el IPv6 del operador no tiene ruta a Cloudflare y da ConnectException.
-       Sin DoH: el DNS del sistema ya devuelve IPv4 correctamente. */
     private final OkHttpClient client = new OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -62,19 +62,14 @@ public class MainActivity extends Activity {
         load.setText("Cargar partidos");
         load.setOnClickListener(v -> fetch(false));
 
-        Button fresh = new Button(this);
-        fresh.setText("Forzar (gasta cuota)");
-        fresh.setOnClickListener(v -> fetch(true));
-
-        Button diag = new Button(this);
-        diag.setText("Diagnostico de red");
-        diag.setOnClickListener(v -> diagnose());
+        Button refresh = new Button(this);
+        refresh.setText("Actualizar resultados");
+        refresh.setOnClickListener(v -> fetch(true));
 
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.addView(load);
-        l.addView(fresh);
-        l.addView(diag);
+        l.addView(refresh);
         l.addView(out);
 
         ScrollView s = new ScrollView(this);
@@ -89,56 +84,35 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             String t;
             try {
-                t = get(url);
+                t = loadDay(url);
             } catch (Exception e) {
-                t = "ERROR: " + e + "\n\nURL: " + url + "\n\nDNS del sistema: " + systemDns();
+                t = "ERROR: " + e + "\n\nURL: " + url;
             }
             final String r = t;
             runOnUiThread(() -> out.setText(r));
         }).start();
     }
 
-    /* Prueba 4 destinos: dice donde se corta exactamente. */
-    private void diagnose() {
-        out.setText("Diagnosticando...");
-        new Thread(() -> {
-            StringBuilder sb = new StringBuilder();
-            String[] urls = {
-                "https://www.google.com/generate_204",
-                "https://cloudflare.com/cdn-cgi/trace",
-                baseUrl + "/health",
-                baseUrl + "/api/today"
-            };
-            for (String u : urls) {
-                sb.append(u).append('\n');
-                try {
-                    Request req = new Request.Builder().url(u).header("User-Agent", UA).build();
-                    try (Response res = client.newCall(req).execute()) {
-                        sb.append("  OK ").append(res.code()).append('\n');
-                    }
-                } catch (Exception e) {
-                    sb.append("  FALLO ").append(e.getClass().getSimpleName())
-                      .append(": ").append(e.getMessage()).append('\n');
-                }
-                sb.append('\n');
-            }
-            sb.append("DNS sistema: ").append(systemDns()).append('\n');
-            final String r = sb.toString();
-            runOnUiThread(() -> out.setText(r));
-        }).start();
-    }
+    /* Pide el dia y despues los resultados reales, y los mezcla. */
+    private String loadDay(String url) throws Exception {
+        String todayJson = get(url);
 
-    private String systemDns() {
+        String dateStr = null;
         try {
-            String host = baseUrl.replace("https://", "").replaceAll("/.*$", "");
-            StringBuilder sb = new StringBuilder();
-            for (InetAddress a : InetAddress.getAllByName(host)) {
-                sb.append(a.getHostAddress()).append(' ');
-            }
-            return sb.toString().trim();
-        } catch (Exception e) {
-            return "no resuelve (" + e.getClass().getSimpleName() + ")";
+            dateStr = new JSONObject(todayJson).optString("date");
+        } catch (Exception ignored) {
         }
+
+        String scoreJson = null;
+        if (dateStr != null && !dateStr.isEmpty()) {
+            try {
+                scoreJson = get(baseUrl + "/api/score?date=" + dateStr);
+            } catch (Exception ignored) {
+                /* Si falla, se muestran los partidos sin resultado */
+            }
+        }
+
+        return format(todayJson, scoreJson);
     }
 
     private String get(String url) throws Exception {
@@ -151,13 +125,31 @@ public class MainActivity extends Activity {
         try (Response res = client.newCall(req).execute()) {
             ResponseBody body = res.body();
             String text = body == null ? "" : body.string();
-            if (!res.isSuccessful()) return "HTTP " + res.code() + "\n\n" + text;
-            return format(text);
+            if (!res.isSuccessful()) throw new Exception("HTTP " + res.code());
+            return text;
         }
     }
 
-    private String format(String json) throws Exception {
-        JSONObject r = new JSONObject(json);
+    private String format(String todayJson, String scoreJson) throws Exception {
+        JSONObject r = new JSONObject(todayJson);
+
+        /* Resultados reales indexados por "local|visitante" */
+        Map<String, JSONObject> real = new HashMap<>();
+        if (scoreJson != null) {
+            try {
+                JSONArray rs = new JSONObject(scoreJson).optJSONArray("results");
+                if (rs != null) {
+                    for (int i = 0; i < rs.length(); i++) {
+                        JSONObject x = rs.getJSONObject(i);
+                        if (x.has("realFt")) {
+                            real.put(key(x.optString("home"), x.optString("away")), x);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
         StringBuilder sb = new StringBuilder();
         sb.append("version: ").append(r.optString("version")).append('\n');
         sb.append("servedFrom: ").append(r.optString("servedFrom")).append('\n');
@@ -169,8 +161,10 @@ public class MainActivity extends Activity {
 
         for (int i = 0; i < a.length(); i++) {
             JSONObject m = a.getJSONObject(i);
+            String home = m.optString("home");
+            String away = m.optString("away");
 
-            sb.append(m.optString("home")).append(" vs ").append(m.optString("away")).append('\n');
+            sb.append(home).append(" vs ").append(away).append('\n');
             sb.append("  ").append(m.optString("leagueName")).append('\n');
 
             String kickoff = m.optString("kickoff");
@@ -179,22 +173,29 @@ public class MainActivity extends Activity {
                   .append("   estado: ").append(m.optString("status", "-")).append('\n');
             }
 
-            sb.append("  Marcador: ").append(m.optString("ftScore", "-"))
-              .append(" (").append(m.optDouble("ftProbability", 0)).append("%)\n");
+            sb.append("  PREDICCION  HT: ").append(m.optString("htScore", "-"))
+              .append("   FT: ").append(m.optString("ftScore", "-"))
+              .append("   (").append(m.optDouble("jointProbability", 0)).append("%)\n");
 
-            String ht = m.optString("htScore");
-            if (!ht.isEmpty()) {
-                sb.append("  Descanso: ").append(ht)
-                  .append(" (").append(m.optDouble("htProbability", 0)).append("%)\n");
+            JSONObject rr = real.get(key(home, away));
+            if (rr == null) {
+                sb.append("  Resultado: pendiente\n\n");
+                continue;
             }
 
-            sb.append("  1X2: ").append(p(m.optDouble("probHome", 0)))
-              .append(" / ").append(p(m.optDouble("probDraw", 0)))
-              .append(" / ").append(p(m.optDouble("probAway", 0))).append('\n');
+            boolean okHt = rr.optBoolean("okHt");
+            boolean okFt = rr.optBoolean("okFt");
 
-            sb.append("  confianza: ").append(m.optDouble("confidence", 0)).append("%\n\n");
+            sb.append("  REAL        HT: ").append(rr.optString("realHt", "-"))
+              .append("   FT: ").append(rr.optString("realFt", "-")).append('\n');
+            sb.append("  ").append(okHt ? "[OK] HT acertado" : "[X] HT fallado")
+              .append("   ").append(okFt ? "[OK] FT acertado" : "[X] FT fallado").append("\n\n");
         }
         return sb.toString();
+    }
+
+    private String key(String home, String away) {
+        return home + "|" + away;
     }
 
     private String localTime(String iso) {
@@ -208,9 +209,5 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return iso;
         }
-    }
-
-    private String p(double v) {
-        return String.format(Locale.US, "%.1f%%", v * 100);
     }
 }

@@ -236,3 +236,4 @@ public class MainActivity extends Activity {
     private String pct(double v) {
         return String.format(Locale.US, "%.1f%%", v * 100);
     }
+}

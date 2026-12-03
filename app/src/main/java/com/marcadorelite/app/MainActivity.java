@@ -10,20 +10,21 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.Dns;
-import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
-import okhttp3.dnsoverhttps.DnsOverHttps;
 
 public class MainActivity extends Activity {
 
@@ -33,32 +34,20 @@ public class MainActivity extends Activity {
     private final String baseUrl = BuildConfig.WORKER_BASE_URL.replaceAll("/+$", "");
     private TextView out;
 
-    /* Cliente normal, con el DNS del sistema. Se usa para el diagnostico. */
-    private final OkHttpClient plain = new OkHttpClient.Builder()
+    /* IPv4 forzado: el IPv6 del operador no tiene ruta a Cloudflare y da ConnectException.
+       Sin DoH: el DNS del sistema ya devuelve IPv4 correctamente. */
+    private final OkHttpClient client = new OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .dns(hostname -> {
+            List<InetAddress> all = Dns.SYSTEM.lookup(hostname);
+            List<InetAddress> v4 = new ArrayList<>();
+            for (InetAddress a : all) {
+                if (a instanceof Inet4Address) v4.add(a);
+            }
+            return v4.isEmpty() ? all : v4;
+        })
         .build();
-
-    /* Cliente con DoH: resuelve por HTTPS contra 1.1.1.1, saltandose el DNS del operador. */
-    private final OkHttpClient client = buildClient();
-
-    private OkHttpClient buildClient() {
-        OkHttpClient.Builder b = new OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS);
-        try {
-            DnsOverHttps doh = new DnsOverHttps.Builder()
-                .client(plain)
-                .url(HttpUrl.get("https://1.1.1.1/dns-query"))
-                .bootstrapDnsHosts(InetAddress.getByName("1.1.1.1"),
-                                   InetAddress.getByName("1.0.0.1"))
-                .build();
-            b.dns(doh);
-        } catch (Exception e) {
-            b.dns(Dns.SYSTEM);
-        }
-        return b.build();
-    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -109,7 +98,7 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    /* Prueba 4 destinos con el cliente normal: dice donde se corta exactamente. */
+    /* Prueba 4 destinos: dice donde se corta exactamente. */
     private void diagnose() {
         out.setText("Diagnosticando...");
         new Thread(() -> {
@@ -124,7 +113,7 @@ public class MainActivity extends Activity {
                 sb.append(u).append('\n');
                 try {
                     Request req = new Request.Builder().url(u).header("User-Agent", UA).build();
-                    try (Response res = plain.newCall(req).execute()) {
+                    try (Response res = client.newCall(req).execute()) {
                         sb.append("  OK ").append(res.code()).append('\n');
                     }
                 } catch (Exception e) {

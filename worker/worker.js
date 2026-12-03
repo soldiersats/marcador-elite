@@ -6,12 +6,15 @@ var __defProp2 = Object.defineProperty;
 var __name2 = /* @__PURE__ */ __name((target, value) => __defProp2(target, "name", { value, configurable: true }), "__name");
 var __defProp22 = Object.defineProperty;
 var __name22 = /* @__PURE__ */ __name2((target, value) => __defProp22(target, "name", { value, configurable: true }), "__name");
-var VERSION = "5.3.8 KV";
+var __defProp222 = Object.defineProperty;
+var __name222 = /* @__PURE__ */ __name22((target, value) => __defProp222(target, "name", { value, configurable: true }), "__name");
+var VERSION = "5.4.1 FT MARGINAL";
 var FDCO = "https://www.football-data.co.uk/mmz4281";
 var FDCO_NEW = "https://www.football-data.co.uk/new";
 var API = "https://v3.football.api-sports.io";
 var TZ = "Europe/Berlin";
 var MAX_GOALS = 7;
+var FORM_MATCHES = 10;
 var DAILY_LIMIT = 5;
 var FIXTURE_TTL = 43200;
 var CSV_TTL = 43200;
@@ -294,24 +297,28 @@ function json(data, status = 200) {
 __name(json, "json");
 __name2(json, "json");
 __name22(json, "json");
+__name222(json, "json");
 function norm(s) {
   return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(fc|cf|sc|afc|ac|as|ss|ssc|us|cd|ud|sv|vfl|vfb|tsg|fsv|bk|if|ff|fk|sk)\b/g, " ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 }
 __name(norm, "norm");
 __name2(norm, "norm");
 __name22(norm, "norm");
+__name222(norm, "norm");
 function resolveTeam(apiName) {
   return ALIASES[norm(apiName)] || apiName;
 }
 __name(resolveTeam, "resolveTeam");
 __name2(resolveTeam, "resolveTeam");
 __name22(resolveTeam, "resolveTeam");
+__name222(resolveTeam, "resolveTeam");
 function todayISO() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(/* @__PURE__ */ new Date());
 }
 __name(todayISO, "todayISO");
 __name2(todayISO, "todayISO");
 __name22(todayISO, "todayISO");
+__name222(todayISO, "todayISO");
 function seasonCode(d) {
   const y = d.getUTCFullYear();
   const m = d.getUTCMonth() + 1;
@@ -321,6 +328,7 @@ function seasonCode(d) {
 __name(seasonCode, "seasonCode");
 __name2(seasonCode, "seasonCode");
 __name22(seasonCode, "seasonCode");
+__name222(seasonCode, "seasonCode");
 function secondsUntilEndOfDayUTC() {
   const now = /* @__PURE__ */ new Date();
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
@@ -329,6 +337,7 @@ function secondsUntilEndOfDayUTC() {
 __name(secondsUntilEndOfDayUTC, "secondsUntilEndOfDayUTC");
 __name2(secondsUntilEndOfDayUTC, "secondsUntilEndOfDayUTC");
 __name22(secondsUntilEndOfDayUTC, "secondsUntilEndOfDayUTC");
+__name222(secondsUntilEndOfDayUTC, "secondsUntilEndOfDayUTC");
 var memCache = /* @__PURE__ */ new Map();
 var KV_CSV = "csv:";
 var KV_API = "api:";
@@ -348,6 +357,7 @@ async function kvGet(env, key, type) {
 __name(kvGet, "kvGet");
 __name2(kvGet, "kvGet");
 __name22(kvGet, "kvGet");
+__name222(kvGet, "kvGet");
 async function kvPut(env, key, value, ttl) {
   if (!env.MARCADOR_KV) return;
   try {
@@ -358,6 +368,7 @@ async function kvPut(env, key, value, ttl) {
 __name(kvPut, "kvPut");
 __name2(kvPut, "kvPut");
 __name22(kvPut, "kvPut");
+__name222(kvPut, "kvPut");
 async function fetchCsv(url, env) {
   if (memCache.has(url)) return memCache.get(url);
   const hit = await kvGet(env, KV_CSV + url);
@@ -393,6 +404,42 @@ async function fetchCsv(url, env) {
 __name(fetchCsv, "fetchCsv");
 __name2(fetchCsv, "fetchCsv");
 __name22(fetchCsv, "fetchCsv");
+__name222(fetchCsv, "fetchCsv");
+function parseCsvDate(s) {
+  if (!s) return null;
+  const t = String(s).trim();
+  let m = t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (m) {
+    let y = Number(m[3]);
+    if (y < 100) y += y >= 70 ? 1900 : 2000;
+    const d = Number(m[1]), mo = Number(m[2]);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    return String(y) + "-" + String(mo).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+  }
+  m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return m[1] + "-" + m[2] + "-" + m[3];
+  return null;
+}
+__name(parseCsvDate, "parseCsvDate");
+function dayDiff(a, b) {
+  const da = new Date(a + "T00:00:00Z").getTime();
+  const db = new Date(b + "T00:00:00Z").getTime();
+  if (!Number.isFinite(da) || !Number.isFinite(db)) return 999;
+  return Math.round(Math.abs(da - db) / 864e5);
+}
+__name(dayDiff, "dayDiff");
+function pickRowForDate(candidates, dateStr) {
+  if (!candidates.length) return null;
+  const dated = candidates.filter((r) => r.date);
+  if (!dated.length) return candidates[candidates.length - 1];
+  let best = null, bestDiff = 99;
+  for (const r of dated) {
+    const d = dayDiff(r.date, dateStr);
+    if (d < bestDiff) { best = r; bestDiff = d; }
+  }
+  return bestDiff <= 1 ? best : null;
+}
+__name(pickRowForDate, "pickRowForDate");
 function parseCsv(text) {
   const lines = text.trim().split(/\r?\n/);
   if (lines.length < 2) return [];
@@ -410,6 +457,7 @@ function parseCsv(text) {
 __name(parseCsv, "parseCsv");
 __name2(parseCsv, "parseCsv");
 __name22(parseCsv, "parseCsv");
+__name222(parseCsv, "parseCsv");
 function normalizeRows(raw) {
   if (!raw.length) return [];
   const isNew = Object.prototype.hasOwnProperty.call(raw[0], "Home");
@@ -429,6 +477,7 @@ function normalizeRows(raw) {
     const hthg = rawHH === void 0 || rawHH === "" ? null : Number(rawHH);
     const htag = rawHA === void 0 || rawHA === "" ? null : Number(rawHA);
     out.push({
+      date: parseCsvDate(r.Date),
       home,
       away,
       fthg,
@@ -442,6 +491,7 @@ function normalizeRows(raw) {
 __name(normalizeRows, "normalizeRows");
 __name2(normalizeRows, "normalizeRows");
 __name22(normalizeRows, "normalizeRows");
+__name222(normalizeRows, "normalizeRows");
 async function loadLeague(code, date, env) {
   const url = NEW_LEAGUES.has(code) ? FDCO_NEW + "/" + code + ".csv" : FDCO + "/" + seasonCode(date) + "/" + code + ".csv";
   const txt = await fetchCsv(url, env);
@@ -451,6 +501,7 @@ async function loadLeague(code, date, env) {
 __name(loadLeague, "loadLeague");
 __name2(loadLeague, "loadLeague");
 __name22(loadLeague, "loadLeague");
+__name222(loadLeague, "loadLeague");
 function pois(k, lambda) {
   if (lambda <= 0) return k === 0 ? 1 : 0;
   let p = Math.exp(-lambda);
@@ -460,15 +511,27 @@ function pois(k, lambda) {
 __name(pois, "pois");
 __name2(pois, "pois");
 __name22(pois, "pois");
-function teamForm(rows, teamName) {
+__name222(pois, "pois");
+function teamForm(rows, teamName, beforeDate, limit) {
   const key = norm(teamName);
+  const mine = rows.filter((r) => norm(r.home) === key || norm(r.away) === key);
+  const dated = mine.filter((r) => r.date);
+  let played;
+  if (dated.length) {
+    played = dated
+      .filter((r) => !beforeDate || r.date < beforeDate)
+      .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
+      .slice(-(limit || 10));
+  } else {
+    played = mine.slice(-(limit || 10));
+  }
   let hg = 0, hc = 0, hn = 0, ag = 0, ac = 0, an = 0;
-  for (const r of rows) {
+  for (const r of played) {
     if (norm(r.home) === key) {
       hg += r.fthg;
       hc += r.ftag;
       hn++;
-    } else if (norm(r.away) === key) {
+    } else {
       ag += r.fthg;
       ac += r.ftag;
       an++;
@@ -486,22 +549,26 @@ function teamForm(rows, teamName) {
 __name(teamForm, "teamForm");
 __name2(teamForm, "teamForm");
 __name22(teamForm, "teamForm");
-function leagueAverage(rows) {
-  if (!rows.length) return { home: 1.45, away: 1.2 };
+__name222(teamForm, "teamForm");
+function leagueAverage(rows, beforeDate) {
+  let pool = beforeDate ? rows.filter((r) => !r.date || r.date < beforeDate) : rows;
+  if (pool.length < 30) pool = rows;
+  if (!pool.length) return { home: 1.45, away: 1.2 };
   let h = 0, a = 0;
-  for (const r of rows) {
+  for (const r of pool) {
     h += r.fthg;
     a += r.ftag;
   }
-  return { home: h / rows.length, away: a / rows.length };
+  return { home: h / pool.length, away: a / pool.length };
 }
 __name(leagueAverage, "leagueAverage");
 __name2(leagueAverage, "leagueAverage");
 __name22(leagueAverage, "leagueAverage");
-function lambdas(rows, homeTeam, awayTeam) {
-  const avg = leagueAverage(rows);
-  const H = teamForm(rows, homeTeam);
-  const A = teamForm(rows, awayTeam);
+__name222(leagueAverage, "leagueAverage");
+function lambdas(rows, homeTeam, awayTeam, beforeDate) {
+  const avg = leagueAverage(rows, beforeDate);
+  const H = teamForm(rows, homeTeam, beforeDate, FORM_MATCHES);
+  const A = teamForm(rows, awayTeam, beforeDate, FORM_MATCHES);
   const hAttack = H.homeFor ?? avg.home;
   const hDefence = H.homeAgainst ?? avg.away;
   const aAttack = A.awayFor ?? avg.away;
@@ -516,6 +583,7 @@ function lambdas(rows, homeTeam, awayTeam) {
 __name(lambdas, "lambdas");
 __name2(lambdas, "lambdas");
 __name22(lambdas, "lambdas");
+__name222(lambdas, "lambdas");
 function scoreMatrix(lh, la) {
   const m = [];
   for (let i = 0; i <= MAX_GOALS; i++) {
@@ -527,6 +595,7 @@ function scoreMatrix(lh, la) {
 __name(scoreMatrix, "scoreMatrix");
 __name2(scoreMatrix, "scoreMatrix");
 __name22(scoreMatrix, "scoreMatrix");
+__name222(scoreMatrix, "scoreMatrix");
 function outcomeProbs(m) {
   let h = 0, d = 0, a = 0;
   for (let i = 0; i <= MAX_GOALS; i++) {
@@ -541,6 +610,7 @@ function outcomeProbs(m) {
 __name(outcomeProbs, "outcomeProbs");
 __name2(outcomeProbs, "outcomeProbs");
 __name22(outcomeProbs, "outcomeProbs");
+__name222(outcomeProbs, "outcomeProbs");
 function topScores(m, n) {
   const list = [];
   for (let i = 0; i <= MAX_GOALS; i++) {
@@ -554,6 +624,7 @@ function topScores(m, n) {
 __name(topScores, "topScores");
 __name2(topScores, "topScores");
 __name22(topScores, "topScores");
+__name222(topScores, "topScores");
 function topHtFt(lh, la, n) {
   const share1 = 0.45;
   const lh1 = lh * share1, la1 = la * share1;
@@ -578,8 +649,9 @@ function topHtFt(lh, la, n) {
 __name(topHtFt, "topHtFt");
 __name2(topHtFt, "topHtFt");
 __name22(topHtFt, "topHtFt");
-function analyse(rows, homeTeam, awayTeam) {
-  const l = lambdas(rows, homeTeam, awayTeam);
+__name222(topHtFt, "topHtFt");
+function analyse(rows, homeTeam, awayTeam, beforeDate) {
+  const l = lambdas(rows, homeTeam, awayTeam, beforeDate);
   const m = scoreMatrix(l.home, l.away);
   const out = outcomeProbs(m);
   return {
@@ -595,6 +667,7 @@ function analyse(rows, homeTeam, awayTeam) {
 __name(analyse, "analyse");
 __name2(analyse, "analyse");
 __name22(analyse, "analyse");
+__name222(analyse, "analyse");
 async function cooldownLeft(env) {
   const cd = await kvGet(env, KV_COOLDOWN, "json");
   if (!cd || !cd.until) return 0;
@@ -604,6 +677,7 @@ async function cooldownLeft(env) {
 __name(cooldownLeft, "cooldownLeft");
 __name2(cooldownLeft, "cooldownLeft");
 __name22(cooldownLeft, "cooldownLeft");
+__name222(cooldownLeft, "cooldownLeft");
 async function startCooldown(env) {
   await kvPut(
     env,
@@ -615,6 +689,7 @@ async function startCooldown(env) {
 __name(startCooldown, "startCooldown");
 __name2(startCooldown, "startCooldown");
 __name22(startCooldown, "startCooldown");
+__name222(startCooldown, "startCooldown");
 async function apiGet(path, env, ttl = FIXTURE_TTL) {
   const cacheKey = KV_API + path;
   const cached = await kvGet(env, cacheKey, "json");
@@ -647,6 +722,7 @@ async function apiGet(path, env, ttl = FIXTURE_TTL) {
 __name(apiGet, "apiGet");
 __name2(apiGet, "apiGet");
 __name22(apiGet, "apiGet");
+__name222(apiGet, "apiGet");
 async function leaguesRoute() {
   return {
     service: "MARCADOR ELITE",
@@ -659,6 +735,7 @@ async function leaguesRoute() {
 __name(leaguesRoute, "leaguesRoute");
 __name2(leaguesRoute, "leaguesRoute");
 __name22(leaguesRoute, "leaguesRoute");
+__name222(leaguesRoute, "leaguesRoute");
 async function todayRoute(url, env) {
   const dateStr = url.searchParams.get("date") || todayISO();
   const date = /* @__PURE__ */ new Date(dateStr + "T12:00:00Z");
@@ -710,7 +787,7 @@ async function todayRoute(url, env) {
     let analysis = null;
     if (rows.length) {
       try {
-        analysis = analyse(rows, home, away);
+        analysis = analyse(rows, home, away, dateStr);
       } catch (_) {
         analysis = null;
       }
@@ -719,6 +796,19 @@ async function todayRoute(url, env) {
     const bestFt = analysis?.topFt?.[0] || null;
     const confidence = analysis ? Math.max(analysis.probHome, analysis.probDraw, analysis.probAway) : 0;
     const joint = bestHtFt ? +(bestHtFt.p * 100).toFixed(1) : 0;
+    const htPick = bestHtFt ? bestHtFt.ht : null;
+    const marginalFt = bestFt ? bestFt.ft : null;
+    const jointFt = bestHtFt ? bestHtFt.ft : null;
+    const isCoherent = (ht, ft) => {
+      if (!ht || !ft) return true;
+      const hp = ht.split("-").map(Number);
+      const fp = ft.split("-").map(Number);
+      if (hp.length !== 2 || fp.length !== 2 || hp.some(Number.isNaN) || fp.some(Number.isNaN)) return true;
+      return fp[0] >= hp[0] && fp[1] >= hp[1];
+    };
+    const useMarginal = marginalFt !== null && isCoherent(htPick, marginalFt);
+    const ftPick = useMarginal ? marginalFt : jointFt;
+    const ftProb = useMarginal ? bestFt.p : bestHtFt ? bestHtFt.p : 0;
     matches.push({
       id: f.fixture?.id ?? null,
       league: league.code,
@@ -733,10 +823,11 @@ async function todayRoute(url, env) {
       homeLogo: f.teams?.home?.logo ?? null,
       awayLogo: f.teams?.away?.logo ?? null,
       hasStats: Boolean(analysis),
-      htScore: bestHtFt ? bestHtFt.ht : null,
-      ftScore: bestHtFt ? bestHtFt.ft : bestFt ? bestFt.ft : null,
+      htScore: htPick,
+      ftScore: ftPick,
       htProbability: bestHtFt ? +(bestHtFt.p * 100).toFixed(1) : 0,
-      ftProbability: bestFt ? +(bestFt.p * 100).toFixed(1) : 0,
+      ftProbability: +(ftProb * 100).toFixed(1),
+      ftSource: useMarginal ? "marginal" : "joint",
       jointProbability: joint,
       confidence: +(confidence * 100).toFixed(1),
       ...analysis || {}
@@ -779,6 +870,7 @@ async function todayRoute(url, env) {
 __name(todayRoute, "todayRoute");
 __name2(todayRoute, "todayRoute");
 __name22(todayRoute, "todayRoute");
+__name222(todayRoute, "todayRoute");
 async function predictRoute(url, env) {
   const id = url.searchParams.get("fixture");
   if (!id) return { error: "missing_fixture", message: "Usa ?fixture=<id>" };
@@ -794,6 +886,7 @@ async function predictRoute(url, env) {
     };
   }
   const date = new Date(f.fixture?.date || Date.now());
+  const matchDate = date.toISOString().slice(0, 10);
   const rows = await loadLeague(league.code, date, env);
   const home = resolveTeam(f.teams?.home?.name || "");
   const away = resolveTeam(f.teams?.away?.name || "");
@@ -812,12 +905,13 @@ async function predictRoute(url, env) {
     homeLogo: f.teams?.home?.logo ?? null,
     awayLogo: f.teams?.away?.logo ?? null,
     historyRows: rows.length,
-    ...rows.length ? analyse(rows, home, away) : { error: "no_csv_data" }
+    ...rows.length ? analyse(rows, home, away, matchDate) : { error: "no_csv_data" }
   };
 }
 __name(predictRoute, "predictRoute");
 __name2(predictRoute, "predictRoute");
 __name22(predictRoute, "predictRoute");
+__name222(predictRoute, "predictRoute");
 async function diagRoute(url, env) {
   const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const counterKey = KV_COUNTER + day;
@@ -884,6 +978,7 @@ async function diagRoute(url, env) {
 __name(diagRoute, "diagRoute");
 __name2(diagRoute, "diagRoute");
 __name22(diagRoute, "diagRoute");
+__name222(diagRoute, "diagRoute");
 async function scoreRoute(url, env) {
   const dateStr = url.searchParams.get("date") || todayISO();
   const stored = await kvGet(env, KV_PRED + dateStr, "json");
@@ -893,29 +988,57 @@ async function scoreRoute(url, env) {
   const date = /* @__PURE__ */ new Date(dateStr + "T12:00:00Z");
   const cache = /* @__PURE__ */ new Map();
   const results = [];
-  let settled = 0, hitFt = 0, hitHt = 0, hitBoth = 0;
+  let settled = 0, htSettled = 0, hitFt = 0, hitHt = 0, hitBoth = 0;
   for (const p of stored.matches) {
     if (!cache.has(p.league)) cache.set(p.league, await loadLeague(p.league, date, env));
     const rows = cache.get(p.league);
     const hk = norm(p.homeCsv || p.home);
     const ak = norm(p.awayCsv || p.away);
-    const row = rows.find((r) => norm(r.home) === hk && norm(r.away) === ak);
+    if (!p.ftScore) {
+      results.push({ home: p.home, away: p.away, league: p.league, status: "sin_pronostico" });
+      continue;
+    }
+    const candidates = rows.filter((r) => norm(r.home) === hk && norm(r.away) === ak);
+    const row = pickRowForDate(candidates, dateStr);
     if (!row) {
-      results.push({ home: p.home, away: p.away, league: p.league, status: "sin_resultado" });
+      results.push({
+        home: p.home,
+        away: p.away,
+        league: p.league,
+        status: "sin_resultado",
+        reason: candidates.length ? "sin_resultado_para_esa_fecha" : "equipo_no_encontrado"
+      });
       continue;
     }
     settled++;
     const realFt = row.fthg + "-" + row.ftag;
     const realHt = row.hthg === null || row.htag === null ? null : row.hthg + "-" + row.htag;
     const okFt = p.ftScore === realFt;
-    const okHt = realHt !== null && p.htScore === realHt;
-    const okBoth = okFt && okHt;
+    const okHt = realHt === null ? null : p.htScore === realHt;
+    const okBoth = okHt === null ? null : okFt && okHt;
+    if (realHt !== null) htSettled++;
     if (okFt) hitFt++;
-    if (okHt) hitHt++;
-    if (okBoth) hitBoth++;
-    results.push({ home: p.home, away: p.away, league: p.league, predHt: p.htScore, realHt, predFt: p.ftScore, realFt, jointProbability: p.jointProbability, confidence: p.confidence, okHt, okFt, okBoth });
+    if (okHt === true) hitHt++;
+    if (okBoth === true) hitBoth++;
+    results.push({
+      home: p.home,
+      away: p.away,
+      league: p.league,
+      matchDate: row.date,
+      predHt: p.htScore,
+      realHt,
+      predFt: p.ftScore,
+      realFt,
+      jointProbability: p.jointProbability,
+      confidence: p.confidence,
+      htStatus: okHt === null ? "sin_datos" : okHt ? "acertado" : "fallado",
+      ftStatus: okFt ? "acertado" : "fallado",
+      okHt,
+      okFt,
+      okBoth
+    });
   }
-  const pct = /* @__PURE__ */ __name((n) => settled ? +(n * 100 / settled).toFixed(1) : 0, "pct");
+  const pct = /* @__PURE__ */ __name2((n) => settled ? +(n * 100 / settled).toFixed(1) : 0, "pct");
   return {
     service: "MARCADOR ELITE",
     version: VERSION,
@@ -923,17 +1046,19 @@ async function scoreRoute(url, env) {
     savedAt: stored.savedAt ?? null,
     total: stored.matches.length,
     settled,
+    htSettled,
     hitFt,
     hitHt,
     hitBoth,
     pctFt: pct(hitFt),
-    pctHt: pct(hitHt),
+    pctHt: htSettled ? +(hitHt * 100 / htSettled).toFixed(1) : 0,
     pctBoth: pct(hitBoth),
     note: "settled = partidos con resultado en el CSV. El descanso solo existe en ligas de /mmz4281/.",
     results
   };
 }
 __name(scoreRoute, "scoreRoute");
+__name2(scoreRoute, "scoreRoute");
 async function historyRoute(url, env) {
   const list = await env.MARCADOR_KV.list({ prefix: KV_PRED, limit: 1e3 });
   const names = (list.keys || []).map((k) => k.name).sort();
@@ -960,7 +1085,7 @@ async function historyRoute(url, env) {
     hitBoth += day.hitBoth || 0;
     byDay.push({ date: dateStr, total: day.total, settled: day.settled, hitFt: day.hitFt, hitHt: day.hitHt, hitBoth: day.hitBoth, pctFt: day.pctFt, pctHt: day.pctHt, pctBoth: day.pctBoth });
   }
-  const pct = /* @__PURE__ */ __name((n) => settled ? +(n * 100 / settled).toFixed(1) : 0, "pct");
+  const pct = /* @__PURE__ */ __name2((n) => settled ? +(n * 100 / settled).toFixed(1) : 0, "pct");
   return {
     service: "MARCADOR ELITE",
     version: VERSION,
@@ -970,40 +1095,42 @@ async function historyRoute(url, env) {
   };
 }
 __name(historyRoute, "historyRoute");
+__name2(historyRoute, "historyRoute");
 async function compareRoute(url, env) {
   const n = Math.max(1, Math.min(50, Number(url.searchParams.get("n")) || 5));
   const list = await env.MARCADOR_KV.list({ prefix: KV_PRED, limit: 1e3 });
   const names = (list.keys || []).map((k) => k.name).sort();
-  const acc = { conf: { picks: 0, hitFt: 0, hitHt: 0, hitBoth: 0 }, joint: { picks: 0, hitFt: 0, hitHt: 0, hitBoth: 0 } };
+  const acc = { conf: { picks: 0, htPicks: 0, bothPicks: 0, hitFt: 0, hitHt: 0, hitBoth: 0 }, joint: { picks: 0, htPicks: 0, bothPicks: 0, hitFt: 0, hitHt: 0, hitBoth: 0 } };
   const byDay = [];
   for (const name of names) {
     const dateStr = name.slice(KV_PRED.length);
     const day = await scoreRoute(new URL("https://local/api/score?date=" + dateStr), env);
     if (!day || day.error) continue;
-    const settled = (day.results || []).filter((r) => r.status !== "sin_resultado");
+    const settled = (day.results || []).filter((r) => !r.status);
     if (!settled.length) continue;
     const byConf = settled.slice().sort((a, b) => (b.confidence || 0) - (a.confidence || 0)).slice(0, n);
     const byJoint = settled.slice().sort((a, b) => (b.jointProbability || 0) - (a.jointProbability || 0)).slice(0, n);
-    const count = /* @__PURE__ */ __name((arr) => ({ picks: arr.length, hitFt: arr.filter((r) => r.okFt).length, hitHt: arr.filter((r) => r.okHt).length, hitBoth: arr.filter((r) => r.okBoth).length }), "count");
+    const count = /* @__PURE__ */ __name2((arr) => ({ picks: arr.length, htPicks: arr.filter((r) => r.okHt !== null).length, bothPicks: arr.filter((r) => r.okBoth !== null).length, hitFt: arr.filter((r) => r.okFt === true).length, hitHt: arr.filter((r) => r.okHt === true).length, hitBoth: arr.filter((r) => r.okBoth === true).length }), "count");
     const c = count(byConf), j = count(byJoint);
-    for (const k of ["picks", "hitFt", "hitHt", "hitBoth"]) {
+    for (const k of ["picks", "htPicks", "bothPicks", "hitFt", "hitHt", "hitBoth"]) {
       acc.conf[k] += c[k];
       acc.joint[k] += j[k];
     }
     byDay.push({ date: dateStr, settled: settled.length, confidence: c, jointProbability: j });
   }
-  const pct = /* @__PURE__ */ __name((h, p) => p ? +(h * 100 / p).toFixed(1) : 0, "pct");
+  const pct = /* @__PURE__ */ __name2((h, p) => p ? +(h * 100 / p).toFixed(1) : 0, "pct");
   return {
     service: "MARCADOR ELITE",
     version: VERSION,
     n,
     days: byDay.length,
-    byConfidence: Object.assign({}, acc.conf, { pctFt: pct(acc.conf.hitFt, acc.conf.picks), pctHt: pct(acc.conf.hitHt, acc.conf.picks), pctBoth: pct(acc.conf.hitBoth, acc.conf.picks) }),
-    byJointProbability: Object.assign({}, acc.joint, { pctFt: pct(acc.joint.hitFt, acc.joint.picks), pctHt: pct(acc.joint.hitHt, acc.joint.picks), pctBoth: pct(acc.joint.hitBoth, acc.joint.picks) }),
+    byConfidence: Object.assign({}, acc.conf, { pctFt: pct(acc.conf.hitFt, acc.conf.picks), pctHt: pct(acc.conf.hitHt, acc.conf.htPicks), pctBoth: pct(acc.conf.hitBoth, acc.conf.bothPicks) }),
+    byJointProbability: Object.assign({}, acc.joint, { pctFt: pct(acc.joint.hitFt, acc.joint.picks), pctHt: pct(acc.joint.hitHt, acc.joint.htPicks), pctBoth: pct(acc.joint.hitBoth, acc.joint.bothPicks) }),
     byDay
   };
 }
 __name(compareRoute, "compareRoute");
+__name2(compareRoute, "compareRoute");
 var worker_default = {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(todayRoute(new URL("https://local/api/today"), env));

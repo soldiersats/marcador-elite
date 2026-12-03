@@ -2,12 +2,16 @@ package com.marcadorelite.app;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -21,16 +25,22 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Marcador Elite - pantalla unica.
  *
- * Cambios respecto a la version con botones:
- *  - No hay boton "Cargar": los partidos se piden solos al abrir la app.
- *  - "Resultados", "Actualizar" y el cambio de tema viven en un menu lateral.
- *  - El tema (claro/oscuro) se recuerda entre aperturas.
+ *  - Sin boton "Cargar": los partidos se piden solos al abrir la app.
+ *  - "Resultados", "Actualizar" y el tema viven en un menu lateral.
+ *  - Partidos agrupados por competicion, con los equipos a la izquierda
+ *    y el pronostico a la derecha (tarjetas compactas).
  *
  * No usa librerias externas: solo Android + org.json.
  */
@@ -65,6 +75,12 @@ public class MainActivity extends Activity {
     private JSONObject todayJson;
     private JSONObject historyJson;
     private JSONObject scoreJson;
+
+    /** Escudos ya descargados. 120 entradas caben de sobra para un dia. */
+    private final LruCache<String, Bitmap> logoCache = new LruCache<>(120);
+
+    /** 4 hilos: 16 partidos son 32 escudos y no conviene abrir 32 hilos. */
+    private final ExecutorService logoPool = Executors.newFixedThreadPool(4);
 
     /* ---------------------------------------------------------------- ciclo */
 
@@ -102,14 +118,15 @@ public class MainActivity extends Activity {
 
     /* ---------------------------------------------------------------- colores */
 
-    private int colBg() { return dark ? 0xFF0F1418 : 0xFFF2F4F7; }
-    private int colCard() { return dark ? 0xFF1A2028 : 0xFFFFFFFF; }
-    private int colText() { return dark ? 0xFFE7EAEE : 0xFF16181B; }
-    private int colSub() { return dark ? 0xFF9BA3AE : 0xFF5F6672; }
-    private int colAccent() { return dark ? 0xFF6EA8FF : 0xFF2F6FED; }
-    private int colOk() { return dark ? 0xFF5BD68A : 0xFF1E8E3E; }
+    private int colBg() { return dark ? 0xFF0B0F14 : 0xFFF2F4F7; }
+    private int colCard() { return dark ? 0xFF141A21 : 0xFFFFFFFF; }
+    private int colText() { return dark ? 0xFFECEFF3 : 0xFF16181B; }
+    private int colSub() { return dark ? 0xFF8C95A1 : 0xFF5F6672; }
+    private int colAccent() { return dark ? 0xFF3DDC84 : 0xFF2F6FED; }
+    private int colOk() { return dark ? 0xFF3DDC84 : 0xFF1E8E3E; }
     private int colBad() { return dark ? 0xFFFF8A80 : 0xFFD93025; }
-    private int colLine() { return dark ? 0xFF2A323C : 0xFFE3E7EC; }
+    private int colLine() { return dark ? 0xFF232B34 : 0xFFE3E7EC; }
+    private int colChip() { return dark ? 0xFF1E262F : 0xFFEDF0F4; }
 
     /* ---------------------------------------------------------------- construccion */
 
@@ -146,7 +163,7 @@ public class MainActivity extends Activity {
         scroll.setFillViewport(true);
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(12), dp(12), dp(12), dp(28));
+        body.setPadding(dp(10), dp(10), dp(10), dp(28));
         scroll.addView(body);
 
         column.addView(header);
@@ -352,9 +369,22 @@ public class MainActivity extends Activity {
             return;
         }
 
+        // Agrupado por competicion, conservando el orden de llegada.
+        Map<String, List<JSONObject>> groups = new LinkedHashMap<>();
         for (int i = 0; i < matches.length(); i++) {
             JSONObject m = matches.optJSONObject(i);
-            if (m != null) body.addView(matchCard(m));
+            if (m == null) continue;
+            String key = str(m, "leagueName", "-") + "|" + str(m, "country", "");
+            List<JSONObject> list = groups.get(key);
+            if (list == null) {
+                list = new ArrayList<>();
+                groups.put(key, list);
+            }
+            list.add(m);
+        }
+
+        for (List<JSONObject> list : groups.values()) {
+            body.addView(leagueGroup(list));
         }
 
         TextView foot = tv("Version " + version + "  ·  " + from, 11, colSub(), false);
@@ -362,58 +392,159 @@ public class MainActivity extends Activity {
         body.addView(foot);
     }
 
-    private View matchCard(JSONObject m) {
-        LinearLayout c = card();
+    /** Cabecera de competicion + sus partidos, todo en una tarjeta. */
+    private View leagueGroup(List<JSONObject> list) {
+        JSONObject first = list.get(0);
 
-        c.addView(tv(str(m, "home", "?") + "  vs  " + str(m, "away", "?"), 16, colText(), true));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(colCard());
+        g.setCornerRadius(dp(14));
+        card.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.setMargins(0, 0, 0, dp(10));
+        card.setLayoutParams(lp);
 
-        String meta = str(m, "leagueName", "-")
-            + "  ·  " + localTime(str(m, "kickoff", ""))
-            + "  ·  " + str(m, "status", "-");
-        TextView metaTv = tv(meta, 12, colSub(), false);
-        metaTv.setPadding(0, dp(2), 0, dp(10));
-        c.addView(metaTv);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(14), dp(11), dp(14), dp(9));
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(scoreBox("DESCANSO", str(m, "htScore", "-"),
-            m.optDouble("htProbability", 0), false), new LinearLayout.LayoutParams(0, WRAP, 1f));
-        row.addView(scoreBox("FINAL", str(m, "ftScore", "-"),
-            m.optDouble("ftProbability", 0), true), new LinearLayout.LayoutParams(0, WRAP, 1f));
-        c.addView(row);
+        LinearLayout names = new LinearLayout(this);
+        names.setOrientation(LinearLayout.VERTICAL);
+        names.addView(tv(str(first, "leagueName", "-"), 15, colText(), true));
+        String country = str(first, "country", "");
+        if (!country.isEmpty()) names.addView(tv(country, 11, colSub(), false));
 
-        LinearLayout probs = new LinearLayout(this);
-        probs.setOrientation(LinearLayout.HORIZONTAL);
-        probs.setPadding(0, dp(10), 0, 0);
-        probs.addView(tv("1  " + pct(m.optDouble("probHome", 0)), 12, colSub(), false),
-            new LinearLayout.LayoutParams(0, WRAP, 1f));
-        probs.addView(tv("X  " + pct(m.optDouble("probDraw", 0)), 12, colSub(), false),
-            new LinearLayout.LayoutParams(0, WRAP, 1f));
-        probs.addView(tv("2  " + pct(m.optDouble("probAway", 0)), 12, colSub(), false),
-            new LinearLayout.LayoutParams(0, WRAP, 1f));
-        c.addView(probs);
+        TextView count = tv(String.valueOf(list.size()), 12, colSub(), true);
+        count.setPadding(dp(9), dp(2), dp(9), dp(2));
+        GradientDrawable chip = new GradientDrawable();
+        chip.setColor(colChip());
+        chip.setCornerRadius(dp(9));
+        count.setBackground(chip);
 
-        TextView conf = tv("Confianza " + m.optDouble("confidence", 0) + "%", 12, colAccent(), true);
-        conf.setPadding(0, dp(6), 0, 0);
-        c.addView(conf);
+        head.addView(names, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        head.addView(count);
+        card.addView(head);
 
-        return c;
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) card.addView(divider());
+            card.addView(matchRow(list.get(i)));
+        }
+        return card;
     }
 
-    private View scoreBox(String label, String score, double prob, boolean highlight) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
+    /** Equipos a la izquierda, pronostico a la derecha. */
+    private View matchRow(JSONObject m) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(9), dp(14), dp(9));
 
-        TextView l = tv(label, 10, colSub(), false);
-        TextView s = tv(score == null || score.isEmpty() ? "-" : score, highlight ? 26 : 20,
-            highlight ? colAccent() : colText(), true);
-        TextView p = tv(prob > 0 ? String.format(Locale.US, "%.1f%%", prob) : "", 11, colSub(), false);
+        LinearLayout teams = new LinearLayout(this);
+        teams.setOrientation(LinearLayout.VERTICAL);
+        bindTeam(teams, str(m, "home", "?"), str(m, "homeLogo", ""));
+        bindTeam(teams, str(m, "away", "?"), str(m, "awayLogo", ""));
 
-        box.addView(l);
-        box.addView(s);
-        box.addView(p);
-        return box;
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.END);
+
+        TextView ft = tv(str(m, "ftScore", "-"), 18, colAccent(), true);
+        ft.setGravity(Gravity.END);
+
+        TextView ht = tv("HT " + str(m, "htScore", "-"), 11, colSub(), false);
+        ht.setGravity(Gravity.END);
+
+        String time = localTime(str(m, "kickoff", ""));
+        TextView meta = tv(time + "  ·  " + fmtPct(m.optDouble("ftProbability", 0)), 10, colSub(), false);
+        meta.setGravity(Gravity.END);
+
+        right.addView(ft);
+        right.addView(ht);
+        right.addView(meta);
+
+        row.addView(teams, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        row.addView(right, new LinearLayout.LayoutParams(WRAP, WRAP));
+        return row;
+    }
+
+    private View divider() {
+        View v = new View(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(1)));
+        lp.setMargins(dp(14), 0, dp(14), 0);
+        v.setLayoutParams(lp);
+        v.setBackgroundColor(colLine());
+        return v;
+    }
+
+    /* ---------------------------------------------------------------- escudos */
+
+    /** Una linea de equipo: escudo + nombre. */
+    private void bindTeam(LinearLayout parent, String name, String logoUrl) {
+        LinearLayout line = new LinearLayout(this);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView logo = new ImageView(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        lp.setMargins(0, dp(2), dp(8), dp(2));
+        logo.setLayoutParams(lp);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logo.setImageDrawable(placeholder());
+
+        line.addView(logo);
+        line.addView(tv(name, 14, colText(), false));
+        parent.addView(line);
+
+        loadLogo(logo, logoUrl);
+    }
+
+    private GradientDrawable placeholder() {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(colChip());
+        return g;
+    }
+
+    /**
+     * Descarga el escudo en segundo plano y lo pinta en el hilo de UI.
+     * El tag guarda la URL: si la vista ya se repinto con otro equipo,
+     * la respuesta vieja se descarta en vez de pisar la imagen correcta.
+     */
+    private void loadLogo(ImageView iv, String url) {
+        if (url == null || url.isEmpty()) return;
+
+        Bitmap cached = logoCache.get(url);
+        if (cached != null) {
+            iv.setImageBitmap(cached);
+            return;
+        }
+
+        iv.setTag(url);
+        logoPool.execute(() -> {
+            Bitmap bmp = null;
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(10000);
+                c.setRequestProperty("User-Agent", "Mozilla/5.0");
+                InputStream in = c.getInputStream();
+                bmp = BitmapFactory.decodeStream(in);
+                in.close();
+                c.disconnect();
+            } catch (Exception ignored) {
+                // Sin escudo se queda el circulo de relleno.
+            }
+            if (bmp == null) return;
+
+            logoCache.put(url, bmp);
+            final Bitmap b = bmp;
+            runOnUiThread(() -> {
+                if (url.equals(iv.getTag())) iv.setImageBitmap(b);
+            });
+        });
     }
 
     /* ---------------------------------------------------------------- resultados */
@@ -472,11 +603,11 @@ public class MainActivity extends Activity {
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setPadding(0, dp(10), 0, 0);
-        row2.addView(statBox("FT", t.optDouble("pctFt", 0) + "%", colAccent()),
+        row2.addView(statBox("FT", fmtPct(t.optDouble("pctFt", 0)), colAccent()),
             new LinearLayout.LayoutParams(0, WRAP, 1f));
-        row2.addView(statBox("HT", t.optDouble("pctHt", 0) + "%", colAccent()),
+        row2.addView(statBox("HT", fmtPct(t.optDouble("pctHt", 0)), colAccent()),
             new LinearLayout.LayoutParams(0, WRAP, 1f));
-        row2.addView(statBox("Ambos", t.optDouble("pctBoth", 0) + "%", colAccent()),
+        row2.addView(statBox("Ambos", fmtPct(t.optDouble("pctBoth", 0)), colAccent()),
             new LinearLayout.LayoutParams(0, WRAP, 1f));
         c.addView(row2);
 
@@ -506,7 +637,7 @@ public class MainActivity extends Activity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(tv(date, 15, colText(), true), new LinearLayout.LayoutParams(0, WRAP, 1f));
-        top.addView(tv(d.optDouble("pctFt", 0) + "% FT", 13, colAccent(), true));
+        top.addView(tv(fmtPct(d.optDouble("pctFt", 0)) + " FT", 13, colAccent(), true));
         c.addView(top);
 
         String detail = d.optInt("settled", 0) + " con resultado de " + d.optInt("total", 0)
@@ -561,11 +692,11 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, dp(8), 0, 0);
-        row.addView(statBox("FT", r.optDouble("pctFt", 0) + "%", colAccent()),
+        row.addView(statBox("FT", fmtPct(r.optDouble("pctFt", 0)), colAccent()),
             new LinearLayout.LayoutParams(0, WRAP, 1f));
-        row.addView(statBox("HT", r.optDouble("pctHt", 0) + "%", colAccent()),
+        row.addView(statBox("HT", fmtPct(r.optDouble("pctHt", 0)), colAccent()),
             new LinearLayout.LayoutParams(0, WRAP, 1f));
-        row.addView(statBox("Ambos", r.optDouble("pctBoth", 0) + "%", colAccent()),
+        row.addView(statBox("Ambos", fmtPct(r.optDouble("pctBoth", 0)), colAccent()),
             new LinearLayout.LayoutParams(0, WRAP, 1f));
         summary.addView(row);
         body.addView(summary);
@@ -576,10 +707,26 @@ public class MainActivity extends Activity {
             return;
         }
 
+        // Mismo formato compacto: equipos a la izquierda, resultado a la derecha.
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(colCard());
+        g.setCornerRadius(dp(14));
+        list.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        lp.setMargins(0, 0, 0, dp(10));
+        list.setLayoutParams(lp);
+
+        int shown = 0;
         for (int i = 0; i < results.length(); i++) {
             JSONObject m = results.optJSONObject(i);
-            if (m != null) body.addView(resultCard(m));
+            if (m == null) continue;
+            if (shown > 0) list.addView(divider());
+            list.addView(resultRow(m));
+            shown++;
         }
+        body.addView(list);
     }
 
     private View backRow() {
@@ -593,58 +740,57 @@ public class MainActivity extends Activity {
         return back;
     }
 
-    private View resultCard(JSONObject m) {
-        LinearLayout c = card();
-
-        c.addView(tv(str(m, "home", "?") + "  vs  " + str(m, "away", "?"), 15, colText(), true));
-
-        String status = str(m, "status", "");
-        if ("sin_resultado".equals(status)) {
-            c.addView(tv("Resultado pendiente", 12, colSub(), false));
-            return c;
-        }
-        if ("sin_pronostico".equals(status)) {
-            c.addView(tv("Sin pronostico guardado", 12, colSub(), false));
-            return c;
-        }
-
+    private View resultRow(JSONObject m) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, dp(8), 0, 0);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(9), dp(14), dp(9));
 
-        row.addView(resultColumn("PRONOSTICO",
-            str(m, "predHt", "-"), str(m, "predFt", "-"), null, null),
-            new LinearLayout.LayoutParams(0, WRAP, 1f));
-        row.addView(resultColumn("REAL",
-            str(m, "realHt", "-"), str(m, "realFt", "-"),
-            str(m, "htStatus", "sin_datos"), str(m, "ftStatus", "")),
-            new LinearLayout.LayoutParams(0, WRAP, 1f));
+        LinearLayout teams = new LinearLayout(this);
+        teams.setOrientation(LinearLayout.VERTICAL);
+        bindTeam(teams, str(m, "home", "?"), str(m, "homeLogo", ""));
+        bindTeam(teams, str(m, "away", "?"), str(m, "awayLogo", ""));
 
-        c.addView(row);
-        return c;
-    }
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.END);
 
-    private View resultColumn(String label, String ht, String ft, String htStatus, String ftStatus) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
+        String status = str(m, "status", "");
 
-        box.addView(tv(label, 10, colSub(), false));
+        if ("sin_resultado".equals(status)) {
+            TextView t = tv("Pendiente", 12, colSub(), false);
+            t.setGravity(Gravity.END);
+            right.addView(t);
+            right.addView(tv("pron " + str(m, "predFt", "-"), 10, colSub(), false));
+        } else if ("sin_pronostico".equals(status)) {
+            TextView t = tv("Sin pronostico", 12, colSub(), false);
+            t.setGravity(Gravity.END);
+            right.addView(t);
+        } else {
+            LinearLayout ftRow = new LinearLayout(this);
+            ftRow.setOrientation(LinearLayout.HORIZONTAL);
+            ftRow.setGravity(Gravity.END);
+            TextView ft = tv(str(m, "realFt", "-"), 17, colText(), true);
+            ftRow.addView(ft);
+            ftRow.addView(badge(str(m, "ftStatus", "")));
+            right.addView(ftRow);
 
-        LinearLayout htRow = new LinearLayout(this);
-        htRow.setOrientation(LinearLayout.HORIZONTAL);
-        htRow.setGravity(Gravity.CENTER_VERTICAL);
-        htRow.addView(tv("HT " + ht, 14, colText(), true));
-        if (htStatus != null) htRow.addView(badge(htStatus));
-        box.addView(htRow);
+            LinearLayout htRow = new LinearLayout(this);
+            htRow.setOrientation(LinearLayout.HORIZONTAL);
+            htRow.setGravity(Gravity.END);
+            TextView ht = tv("HT " + str(m, "realHt", "-"), 11, colSub(), false);
+            htRow.addView(ht);
+            htRow.addView(badge(str(m, "htStatus", "sin_datos")));
+            right.addView(htRow);
 
-        LinearLayout ftRow = new LinearLayout(this);
-        ftRow.setOrientation(LinearLayout.HORIZONTAL);
-        ftRow.setGravity(Gravity.CENTER_VERTICAL);
-        ftRow.addView(tv("FT " + ft, 14, colText(), true));
-        if (ftStatus != null) ftRow.addView(badge(ftStatus));
-        box.addView(ftRow);
+            TextView pron = tv("pron " + str(m, "predFt", "-"), 10, colSub(), false);
+            pron.setGravity(Gravity.END);
+            right.addView(pron);
+        }
 
-        return box;
+        row.addView(teams, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        row.addView(right, new LinearLayout.LayoutParams(WRAP, WRAP));
+        return row;
     }
 
     private View badge(String status) {
@@ -660,8 +806,8 @@ public class MainActivity extends Activity {
             mark = "  \u2013";
             color = colSub();
         }
-        TextView t = tv(mark, 14, color, true);
-        t.setPadding(dp(6), 0, 0, 0);
+        TextView t = tv(mark, 13, color, true);
+        t.setPadding(dp(5), 0, 0, 0);
         return t;
     }
 
@@ -693,7 +839,6 @@ public class MainActivity extends Activity {
         GradientDrawable g = new GradientDrawable();
         g.setColor(colCard());
         g.setCornerRadius(dp(14));
-        g.setStroke(dp(1), colLine());
         c.setBackground(g);
         c.setPadding(dp(14), dp(12), dp(14), dp(12));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
@@ -707,7 +852,7 @@ public class MainActivity extends Activity {
         t.setText(text);
         t.setTextSize(sizeSp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         return t;
     }
 
@@ -721,15 +866,15 @@ public class MainActivity extends Activity {
             SimpleDateFormat in = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US);
             Date d = in.parse(iso);
             if (d == null) return iso;
-            SimpleDateFormat o = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault());
+            SimpleDateFormat o = new SimpleDateFormat("HH:mm", Locale.getDefault());
             return o.format(d);
         } catch (Exception e) {
             return iso;
         }
     }
 
-    private String pct(double v) {
-        return String.format(Locale.US, "%.0f%%", v * 100);
+    private String fmtPct(double v) {
+        return String.format(Locale.US, "%.1f%%", v);
     }
 
     /**

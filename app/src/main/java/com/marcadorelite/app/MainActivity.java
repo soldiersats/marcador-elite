@@ -10,41 +10,55 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Date;
-import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.Dns;
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+import okhttp3.dnsoverhttps.DnsOverHttps;
 
 public class MainActivity extends Activity {
+
+    private static final String UA =
+        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
 
     private final String baseUrl = BuildConfig.WORKER_BASE_URL.replaceAll("/+$", "");
     private TextView out;
 
-    /* Fuerza IPv4: Chrome cae solo a IPv4 cuando el IPv6 del operador esta roto,
-       HttpURLConnection no lo hace y se queda colgado -> Connection reset. */
-    private final OkHttpClient client = new OkHttpClient.Builder()
+    /* Cliente normal, con el DNS del sistema. Se usa para el diagnostico. */
+    private final OkHttpClient plain = new OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
-        .dns(hostname -> {
-            List<InetAddress> all = Dns.SYSTEM.lookup(hostname);
-            List<InetAddress> v4 = new ArrayList<>();
-            for (InetAddress a : all) {
-                if (a instanceof Inet4Address) v4.add(a);
-            }
-            return v4.isEmpty() ? all : v4;
-        })
         .build();
+
+    /* Cliente con DoH: resuelve por HTTPS contra 1.1.1.1, saltandose el DNS del operador. */
+    private final OkHttpClient client = buildClient();
+
+    private OkHttpClient buildClient() {
+        OkHttpClient.Builder b = new OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS);
+        try {
+            DnsOverHttps doh = new DnsOverHttps.Builder()
+                .client(plain)
+                .url(HttpUrl.get("https://1.1.1.1/dns-query"))
+                .bootstrapDnsHosts(InetAddress.getByName("1.1.1.1"),
+                                   InetAddress.getByName("1.0.0.1"))
+                .build();
+            b.dns(doh);
+        } catch (Exception e) {
+            b.dns(Dns.SYSTEM);
+        }
+        return b.build();
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -63,10 +77,15 @@ public class MainActivity extends Activity {
         fresh.setText("Forzar (gasta cuota)");
         fresh.setOnClickListener(v -> fetch(true));
 
+        Button diag = new Button(this);
+        diag.setText("Diagnostico de red");
+        diag.setOnClickListener(v -> diagnose());
+
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.addView(load);
         l.addView(fresh);
+        l.addView(diag);
         l.addView(out);
 
         ScrollView s = new ScrollView(this);
@@ -83,19 +102,61 @@ public class MainActivity extends Activity {
             try {
                 t = get(url);
             } catch (Exception e) {
-                t = "ERROR: " + e + "\n\nURL: " + url;
+                t = "ERROR: " + e + "\n\nURL: " + url + "\n\nDNS del sistema: " + systemDns();
             }
             final String r = t;
             runOnUiThread(() -> out.setText(r));
         }).start();
     }
 
+    /* Prueba 4 destinos con el cliente normal: dice donde se corta exactamente. */
+    private void diagnose() {
+        out.setText("Diagnosticando...");
+        new Thread(() -> {
+            StringBuilder sb = new StringBuilder();
+            String[] urls = {
+                "https://www.google.com/generate_204",
+                "https://cloudflare.com/cdn-cgi/trace",
+                baseUrl + "/health",
+                baseUrl + "/api/today"
+            };
+            for (String u : urls) {
+                sb.append(u).append('\n');
+                try {
+                    Request req = new Request.Builder().url(u).header("User-Agent", UA).build();
+                    try (Response res = plain.newCall(req).execute()) {
+                        sb.append("  OK ").append(res.code()).append('\n');
+                    }
+                } catch (Exception e) {
+                    sb.append("  FALLO ").append(e.getClass().getSimpleName())
+                      .append(": ").append(e.getMessage()).append('\n');
+                }
+                sb.append('\n');
+            }
+            sb.append("DNS sistema: ").append(systemDns()).append('\n');
+            final String r = sb.toString();
+            runOnUiThread(() -> out.setText(r));
+        }).start();
+    }
+
+    private String systemDns() {
+        try {
+            String host = baseUrl.replace("https://", "").replaceAll("/.*$", "");
+            StringBuilder sb = new StringBuilder();
+            for (InetAddress a : InetAddress.getAllByName(host)) {
+                sb.append(a.getHostAddress()).append(' ');
+            }
+            return sb.toString().trim();
+        } catch (Exception e) {
+            return "no resuelve (" + e.getClass().getSimpleName() + ")";
+        }
+    }
+
     private String get(String url) throws Exception {
         Request req = new Request.Builder()
             .url(url)
             .header("Accept", "application/json")
-            .header("User-Agent",
-                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
+            .header("User-Agent", UA)
             .build();
 
         try (Response res = client.newCall(req).execute()) {

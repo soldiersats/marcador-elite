@@ -1,8 +1,8 @@
-// Raiz del proyecto.
+/ Raiz del proyecto.
 //
-// Este archivo NO declara plugins ni versiones: las versiones de AGP y de Kotlin
-// viven en settings.gradle (bloque pluginManagement.plugins). Declararlas en los
-// dos sitios rompe el build.
+// Este archivo NO declara plugins ni versiones: la version de AGP vive en
+// settings.gradle (bloque pluginManagement.plugins). Declararla en los dos
+// sitios rompe el build.
 //
 // Tampoco declara repositories: settings.gradle usa
 // RepositoriesMode.FAIL_ON_PROJECT_REPOS, que prohibe repositorios por proyecto.

@@ -10,20 +10,41 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.Dns;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 public class MainActivity extends Activity {
 
     private final String baseUrl = BuildConfig.WORKER_BASE_URL.replaceAll("/+$", "");
     private TextView out;
+
+    /* Fuerza IPv4: Chrome cae solo a IPv4 cuando el IPv6 del operador esta roto,
+       HttpURLConnection no lo hace y se queda colgado -> Connection reset. */
+    private final OkHttpClient client = new OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .dns(hostname -> {
+            List<InetAddress> all = Dns.SYSTEM.lookup(hostname);
+            List<InetAddress> v4 = new ArrayList<>();
+            for (InetAddress a : all) {
+                if (a instanceof Inet4Address) v4.add(a);
+            }
+            return v4.isEmpty() ? all : v4;
+        })
+        .build();
 
     @Override
     protected void onCreate(Bundle b) {
@@ -70,36 +91,19 @@ public class MainActivity extends Activity {
     }
 
     private String get(String url) throws Exception {
-        Exception last = null;
-        for (int attempt = 0; attempt < 2; attempt++) {
-            try {
-                return getOnce(url);
-            } catch (java.net.SocketException e) {
-                last = e;
-                Thread.sleep(300);
-            }
+        Request req = new Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent",
+                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36")
+            .build();
+
+        try (Response res = client.newCall(req).execute()) {
+            ResponseBody body = res.body();
+            String text = body == null ? "" : body.string();
+            if (!res.isSuccessful()) return "HTTP " + res.code() + "\n\n" + text;
+            return format(text);
         }
-        throw last;
-    }
-
-    private String getOnce(String url) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(30000);
-        c.setRequestProperty("Accept", "application/json");
-        c.setRequestProperty("Connection", "close");
-
-        int code = c.getResponseCode();
-        InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
-        StringBuilder sb = new StringBuilder();
-        BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"));
-        String line;
-        while ((line = br.readLine()) != null) sb.append(line).append('\n');
-        br.close();
-        c.disconnect();
-
-        if (code >= 400) return "HTTP " + code + "\n\n" + sb;
-        return format(sb.toString());
     }
 
     private String format(String json) throws Exception {

@@ -42,7 +42,7 @@ import java.util.concurrent.Executors;
  *  - Sin boton "Cargar": los partidos se piden solos al abrir la app.
  *  - "Resultados", "Actualizar" y el tema viven en un menu lateral.
  *  - Partidos agrupados por competicion, con los equipos a la izquierda
- *    y el pronostico a la derecha (tarjetas compactas).
+ *    y una tabla HT / FT a la derecha.
  *  - La tarjeta muestra UN solo marcador por mercado. Al tocar el partido
  *    se abre el analisis con las tres alternativas mas probables.
  *
@@ -131,6 +131,7 @@ public class MainActivity extends Activity {
     private int colBad() { return dark ? 0xFFFF8A80 : 0xFFD93025; }
     private int colLine() { return dark ? 0xFF232B34 : 0xFFE3E7EC; }
     private int colChip() { return dark ? 0xFF1E262F : 0xFFEDF0F4; }
+    private int colHt() { return dark ? 0xFFFFB74D : 0xFFB26A00; }
 
     /* ---------------------------------------------------------------- construccion */
 
@@ -439,42 +440,91 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    /** Equipos a la izquierda, UN solo pronostico por mercado a la derecha. */
+    /**
+     * Tabla compacta: equipos a la izquierda, columnas HT y FT a la derecha.
+     *
+     *           15:00 · 12.6%      HT    FT
+     *  [esc] Toulouse                0     1
+     *  [esc] PSG                     0     2
+     */
     private View matchRow(JSONObject m) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(9), dp(14), dp(9));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(14), dp(8), dp(14), dp(8));
 
-        LinearLayout teams = new LinearLayout(this);
-        teams.setOrientation(LinearLayout.VERTICAL);
-        bindTeam(teams, str(m, "home", "?"), str(m, "homeLogo", ""));
-        bindTeam(teams, str(m, "away", "?"), str(m, "awayLogo", ""));
+        String htScore = str(m, "htScore", "-");
+        String ftScore = str(m, "ftScore", "-");
 
-        LinearLayout right = new LinearLayout(this);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setGravity(Gravity.END);
-
-        TextView ft = tv(str(m, "ftScore", "-"), 18, colAccent(), true);
-        ft.setGravity(Gravity.END);
-
-        TextView ht = tv("HT " + str(m, "htScore", "-"), 11, colSub(), false);
-        ht.setGravity(Gravity.END);
+        // Cabecera: hora y probabilidad a la izquierda, nombres de columna a la derecha
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
 
         String time = localTime(str(m, "kickoff", ""));
         TextView meta = tv(time + "  ·  " + fmtPct(m.optDouble("ftProbability", 0)), 10, colSub(), false);
-        meta.setGravity(Gravity.END);
+        head.addView(meta, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        head.addView(colLabel("HT", colHt()));
+        head.addView(colLabel("FT", colAccent()));
+        col.addView(head);
 
-        right.addView(ft);
-        right.addView(ht);
-        right.addView(meta);
-
-        row.addView(teams, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        row.addView(right, new LinearLayout.LayoutParams(WRAP, WRAP));
+        col.addView(teamScoreRow(m, "home", "homeLogo", htScore, ftScore, 0));
+        col.addView(teamScoreRow(m, "away", "awayLogo", htScore, ftScore, 1));
 
         // Tocar el partido abre el analisis con las tres alternativas.
-        row.setOnClickListener(v -> showExplanation(m));
+        col.setOnClickListener(v -> showExplanation(m));
+        return col;
+    }
+
+    /** Una fila de la tabla: escudo + nombre, y su gol en HT y en FT. */
+    private View teamScoreRow(JSONObject m, String nameKey, String logoKey,
+                              String htScore, String ftScore, int idx) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(3), 0, dp(3));
+
+        LinearLayout team = new LinearLayout(this);
+        team.setOrientation(LinearLayout.HORIZONTAL);
+        team.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView logo = new ImageView(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        lp.setMargins(0, 0, dp(8), 0);
+        logo.setLayoutParams(lp);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logo.setImageDrawable(placeholder());
+
+        team.addView(logo);
+        team.addView(tv(str(m, nameKey, "?"), 14, colText(), false));
+
+        row.addView(team, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        row.addView(scoreCell(scorePart(htScore, idx), colHt(), false));
+        row.addView(scoreCell(scorePart(ftScore, idx), colAccent(), true));
+
+        loadLogo(logo, str(m, logoKey, ""));
         return row;
+    }
+
+    private View scoreCell(String value, int color, boolean bold) {
+        TextView t = tv(value, 16, color, bold);
+        t.setGravity(Gravity.CENTER);
+        t.setLayoutParams(new LinearLayout.LayoutParams(dp(38), WRAP));
+        return t;
+    }
+
+    private View colLabel(String s, int color) {
+        TextView t = tv(s, 10, color, true);
+        t.setGravity(Gravity.CENTER);
+        t.setLayoutParams(new LinearLayout.LayoutParams(dp(38), WRAP));
+        return t;
+    }
+
+    /** "0-2" -> "0" (idx 0) o "2" (idx 1). */
+    private String scorePart(String score, int idx) {
+        if (score == null) return "-";
+        String[] p = score.split("-");
+        if (p.length != 2) return "-";
+        return p[idx];
     }
 
     private View divider() {

@@ -1,6 +1,7 @@
 package com.marcadorelite.app;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -10,6 +11,7 @@ import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -41,6 +43,8 @@ import java.util.concurrent.Executors;
  *  - "Resultados", "Actualizar" y el tema viven en un menu lateral.
  *  - Partidos agrupados por competicion, con los equipos a la izquierda
  *    y el pronostico a la derecha (tarjetas compactas).
+ *  - La tarjeta muestra UN solo marcador por mercado. Al tocar el partido
+ *    se abre el analisis con las tres alternativas mas probables.
  *
  * No usa librerias externas: solo Android + org.json.
  */
@@ -435,7 +439,7 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    /** Equipos a la izquierda, pronostico a la derecha. */
+    /** Equipos a la izquierda, UN solo pronostico por mercado a la derecha. */
     private View matchRow(JSONObject m) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -467,6 +471,9 @@ public class MainActivity extends Activity {
 
         row.addView(teams, new LinearLayout.LayoutParams(0, WRAP, 1f));
         row.addView(right, new LinearLayout.LayoutParams(WRAP, WRAP));
+
+        // Tocar el partido abre el analisis con las tres alternativas.
+        row.setOnClickListener(v -> showExplanation(m));
         return row;
     }
 
@@ -477,6 +484,183 @@ public class MainActivity extends Activity {
         v.setLayoutParams(lp);
         v.setBackgroundColor(colLine());
         return v;
+    }
+
+    /* ---------------------------------------------------------------- analisis */
+
+    /**
+     * Dialogo con el porque del pronostico.
+     * La tarjeta muestra un solo marcador; aqui van las tres alternativas.
+     */
+    private void showExplanation(JSONObject m) {
+        JSONObject ex = m.optJSONObject("explain");
+        if (ex == null) return;
+
+        Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(colCard());
+        bg.setCornerRadius(dp(16));
+        box.setBackground(bg);
+        box.setPadding(dp(18), dp(18), dp(18), dp(14));
+
+        box.addView(tv(str(m, "home", "?") + "  vs  " + str(m, "away", "?"), 17, colText(), true));
+        TextView sub = tv(str(m, "leagueName", ""), 12, colSub(), false);
+        sub.setPadding(0, dp(2), 0, dp(6));
+        box.addView(sub);
+
+        box.addView(marketBlock("FINAL", ex.optJSONObject("ft")));
+        box.addView(marketBlock("DESCANSO", ex.optJSONObject("ht")));
+
+        box.addView(sectionTitle("Por que"));
+
+        JSONArray lines = ex.optJSONArray("lines");
+        if (lines != null) {
+            for (int i = 0; i < lines.length(); i++) {
+                TextView l = tv("\u2022  " + lines.optString(i), 12, colSub(), false);
+                l.setPadding(0, dp(2), 0, dp(2));
+                box.addView(l);
+            }
+        }
+
+        box.addView(technicalBlock(ex.optJSONObject("inputs")));
+
+        TextView close = tv("Cerrar", 14, colAccent(), true);
+        close.setGravity(Gravity.END);
+        close.setPadding(0, dp(16), 0, 0);
+        close.setOnClickListener(v -> d.dismiss());
+        box.addView(close);
+
+        scroll.addView(box);
+        d.setContentView(scroll);
+        d.show();
+
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawableResource(android.R.color.transparent);
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.92);
+            w.setLayout(width, WRAP);
+        }
+    }
+
+    /** Marcador elegido + las tres alternativas mas probables. */
+    private View marketBlock(String label, JSONObject mk) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(0, dp(10), 0, dp(4));
+        if (mk == null) return c;
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(tv(label, 11, colSub(), true), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        top.addView(tv(str(mk, "score", "-"), 20, colAccent(), true));
+        top.addView(tv("  " + fmtPct(mk.optDouble("probability", 0)), 12, colSub(), false));
+        c.addView(top);
+
+        JSONArray alts = mk.optJSONArray("alternatives");
+        if (alts != null && alts.length() > 0) {
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.HORIZONTAL);
+            chips.setPadding(0, dp(8), 0, 0);
+            for (int i = 0; i < alts.length(); i++) {
+                JSONObject a = alts.optJSONObject(i);
+                if (a == null) continue;
+                chips.addView(chip(str(a, "score", "-") + "  " + fmtPct(a.optDouble("probability", 0))));
+            }
+            c.addView(chips);
+        }
+        return c;
+    }
+
+    private View chip(String text) {
+        TextView t = tv(text, 11, colText(), false);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(6), dp(6), dp(6), dp(6));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(colChip());
+        g.setCornerRadius(dp(8));
+        t.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        lp.setMargins(dp(2), 0, dp(2), 0);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    /** Datos crudos, plegados por defecto. */
+    private View technicalBlock(JSONObject in) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        if (in == null) return c;
+
+        TextView toggle = tv("\u25B8  Ver datos tecnicos", 12, colAccent(), true);
+        toggle.setPadding(0, dp(14), 0, dp(4));
+        c.addView(toggle);
+
+        LinearLayout detail = new LinearLayout(this);
+        detail.setOrientation(LinearLayout.VERTICAL);
+        detail.setVisibility(View.GONE);
+        c.addView(detail);
+
+        JSONObject league = in.optJSONObject("league");
+        JSONObject home = in.optJSONObject("home");
+        JSONObject away = in.optJSONObject("away");
+        JSONObject half = in.optJSONObject("half");
+
+        if (league != null) {
+            detail.addView(techLine("Media liga",
+                "local " + league.optDouble("avgHome", 0) + "  ·  visitante " + league.optDouble("avgAway", 0)));
+        }
+        if (home != null) {
+            detail.addView(techLine("Local",
+                home.optInt("played", 0) + " partidos  ·  marca " + home.optDouble("attack", 0)
+                    + "  ·  encaja " + home.optDouble("defence", 0)));
+        }
+        if (away != null) {
+            detail.addView(techLine("Visitante",
+                away.optInt("played", 0) + " partidos  ·  marca " + away.optDouble("attack", 0)
+                    + "  ·  encaja " + away.optDouble("defence", 0)));
+        }
+        if (half != null) {
+            JSONObject hh = half.optJSONObject("home");
+            JSONObject ha = half.optJSONObject("away");
+            if (hh != null) {
+                detail.addView(techLine("Local 1T",
+                    hh.optInt("played", 0) + " partidos  ·  marca " + hh.optDouble("attack", 0)
+                        + "  ·  encaja " + hh.optDouble("defence", 0)));
+            }
+            if (ha != null) {
+                detail.addView(techLine("Visitante 1T",
+                    ha.optInt("played", 0) + " partidos  ·  marca " + ha.optDouble("attack", 0)
+                        + "  ·  encaja " + ha.optDouble("defence", 0)));
+            }
+        } else {
+            detail.addView(techLine("Descanso", "sin datos: reparto fijo del 45%"));
+        }
+
+        toggle.setOnClickListener(v -> {
+            boolean open = detail.getVisibility() == View.VISIBLE;
+            detail.setVisibility(open ? View.GONE : View.VISIBLE);
+            toggle.setText(open ? "\u25B8  Ver datos tecnicos" : "\u25BE  Ocultar datos tecnicos");
+        });
+
+        return c;
+    }
+
+    private View techLine(String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(2), 0, dp(2));
+
+        TextView l = tv(label, 11, colSub(), true);
+        l.setLayoutParams(new LinearLayout.LayoutParams(dp(88), WRAP));
+        row.addView(l);
+        row.addView(tv(value, 11, colSub(), false), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        return row;
     }
 
     /* ---------------------------------------------------------------- escudos */

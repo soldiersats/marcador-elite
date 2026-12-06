@@ -1,0 +1,24 @@
+name: EXACTUS engine tests
+on:
+  push:
+    branches:
+      - exactus/**
+    paths:
+      - "worker/exactus/**"
+      - ".github/workflows/exactus-engine.yml"
+  pull_request:
+    paths:
+      - "worker/exactus/**"
+      - ".github/workflows/exactus-engine.yml"
+permissions:
+  contents: read
+jobs:
+  node-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Run EXACTUS probability-engine tests
+        run: node --test worker/exactus/*.test.mjs

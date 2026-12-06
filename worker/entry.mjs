@@ -29,14 +29,17 @@ export function seasonCodesForKickoff(kickoff) {
   );
 }
 
-async function loadSeason(season, env) {
+async function loadSeason(season, env, optional = false) {
   const key = "exactus:football-data:E0:" + season;
   if (env.MARCADOR_KV) {
     const cached = await env.MARCADOR_KV.get(key);
     if (cached) return cached;
   }
   const result = await fetch(FOOTBALL_DATA + "/" + season + "/E0.csv");
-  if (!result.ok) throw new Error("Football-Data CSV unavailable for season " + season + " (" + result.status + ")");
+  if (!result.ok) {
+    if (optional && result.status === 404) return null;
+    throw new Error("Football-Data CSV unavailable for season " + season + " (" + result.status + ")");
+  }
   const csv = new TextDecoder("windows-1252").decode(await result.arrayBuffer());
   if (env.MARCADOR_KV) {
     await env.MARCADOR_KV.put(key, csv, { expirationTtl: CSV_TTL_SECONDS });
@@ -68,8 +71,12 @@ async function exactusPredict(request, env) {
   }
 
   const seasons = seasonCodesForKickoff(metadata.kickoff);
-  const csvFiles = await Promise.all(seasons.map((season) => loadSeason(season, env)));
-  const rows = csvFiles.flatMap((csv) => parseFootballDataCsv(csv));
+  const csvFiles = await Promise.all(seasons.map((season, index) =>
+    loadSeason(season, env, index === seasons.length - 1)
+  ));
+  const availableSeasons = seasons.filter((season, index) => csvFiles[index] !== null);
+  const rows = csvFiles.filter((csv) => csv !== null)
+    .flatMap((csv) => parseFootballDataCsv(csv));
   const prediction = predictFixture(rows, {
     kickoff: metadata.kickoff,
     home: metadata.home,
@@ -90,7 +97,8 @@ async function exactusPredict(request, env) {
     away: metadata.away,
     homeLogo: metadata.homeLogo,
     awayLogo: metadata.awayLogo,
-    seasons,
+    seasons: availableSeasons,
+    requestedSeasons: seasons,
     sourceRows: rows.length,
     ...prediction
   });

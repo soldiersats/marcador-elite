@@ -4,13 +4,13 @@ on:
     branches:
       - main
     paths:
-      - "worker/exactus/**"
-      - "worker/entry*.mjs"
+      - "worker/**"
+      - "worker/*.mjs"
       - "wrangler.toml"
       - ".github/workflows/exactus-engine.yml"
   pull_request:
     paths:
-      - "worker/exactus/**"
+      - "worker/**"
       - ".github/workflows/exactus-engine.yml"
 permissions:
   contents: read
@@ -23,4 +23,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run EXACTUS probability-engine tests
-        run: node --test worker/*.test.mjs worker/exactus/*.test.mjs
+        run: node --test worker/*.test.mjs

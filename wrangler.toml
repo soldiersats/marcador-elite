@@ -1,5 +1,5 @@
 name = "bet-king"
-main = "worker/entry.mjs"
+main = "worker/worker.js"
 compatibility_date = "2026-11-27"
 
 # Contador global de 5 llamadas/dia + cache de CSV, de fixtures y de respuesta en KV.

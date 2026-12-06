@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isValidFixtureId, seasonCodesForKickoff } from "./entry.mjs";
+import { isValidFixtureId, seasonCodesForKickoff } from "./worker.js";
 
 test("EXACTUS selects the three completed seasons plus the target season", () => {
   assert.deepEqual(seasonCodesForKickoff("2026-12-06T15:00:00Z"), ["2324", "2425", "2526", "2627"]);

@@ -21,4 +21,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run EXACTUS probability-engine tests
-        run: node --test worker/exactus/*.test.mjs
+        run: node --test worker/*.test.mjs worker/exactus/*.test.mjs

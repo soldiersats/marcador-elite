@@ -2,7 +2,7 @@ name: EXACTUS engine tests
 on:
   push:
     branches:
-      - exactus/**
+      - main
     paths:
       - "worker/exactus/**"
       - ".github/workflows/exactus-engine.yml"

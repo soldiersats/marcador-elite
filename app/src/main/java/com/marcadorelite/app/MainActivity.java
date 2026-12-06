@@ -470,15 +470,8 @@ public class MainActivity extends Activity {
         col.addView(teamScoreRow(m, "home", "homeLogo", htScore, ftScore, 0));
         col.addView(teamScoreRow(m, "away", "awayLogo", htScore, ftScore, 1));
 
-        // Premier League: consulta el motor EXACTUS canario. Otras ligas
-        // conservan el analisis original hasta disponer de validacion propia.
-        col.setOnClickListener(v -> {
-            if ("E0".equals(str(m, "league", "")) && m.optLong("id", 0) > 0) {
-                loadExactusExplanation(m);
-            } else {
-                showExplanation(m);
-            }
-        });
+        // Tocar el partido abre el analisis con las tres alternativas.
+        col.setOnClickListener(v -> showExplanation(m));
         return col;
     }
 
@@ -596,120 +589,6 @@ public class MainActivity extends Activity {
         d.setContentView(scroll);
         d.show();
 
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawableResource(android.R.color.transparent);
-            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.92);
-            w.setLayout(width, WRAP);
-        }
-    }
-
-    /**
-     * Solicita EXACTUS solo para Premier League (E0). Si el Worker aun no
-     * tiene desplegada la ruta canaria, la app conserva el analisis legacy.
-     */
-    private void loadExactusExplanation(JSONObject match) {
-        long fixtureId = match.optLong("id", 0);
-        if (fixtureId <= 0) {
-            showExplanation(match);
-            return;
-        }
-        android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
-        progress.setMessage("Calculando con EXACTUS...");
-        progress.setCancelable(false);
-        progress.show();
-        getJson("/api/exactus/predict?fixture=" + fixtureId, (json, error) -> {
-            if (isFinishing()) return;
-            if (progress.isShowing()) progress.dismiss();
-            if (error != null || json == null || !json.optBoolean("available", false)) {
-                String reason = error != null ? error :
-                    str(json, "reason", str(json, "message", "historial insuficiente"));
-                android.widget.Toast.makeText(this,
-                    "EXACTUS no disponible (" + reason + "). Se conserva el análisis actual.",
-                    android.widget.Toast.LENGTH_LONG).show();
-                showExplanation(match);
-                return;
-            }
-            showExactusExplanation(match, json);
-        });
-    }
-
-    /** Presenta los cinco marcadores de la distribucion EXACTUS, sin mezclar cuotas. */
-    private void showExactusExplanation(JSONObject match, JSONObject result) {
-        Dialog d = new Dialog(this);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(colCard());
-        bg.setCornerRadius(dp(16));
-        box.setBackground(bg);
-        box.setPadding(dp(18), dp(18), dp(18), dp(14));
-        box.addView(tv(str(match, "home", "?") + "  vs  " +
-            str(match, "away", "?"), 18, colText(), true));
-        box.addView(tv("EXACTUS · Dixon-Coles (rho = 0)", 12, colAccent(), true));
-        box.addView(tv(str(match, "leagueName", "Premier League") + " · " +
-            localTime(str(result, "kickoff", "")), 11, colSub(), false));
-
-        JSONArray top = result.optJSONArray("top5");
-        if (top != null) {
-            for (int i = 0; i < top.length(); i++) {
-                JSONObject item = top.optJSONObject(i);
-                if (item == null) continue;
-                double probability = item.optDouble("probability", 0) * 100.0;
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, dp(10), 0, dp(10));
-                TextView rank = tv("#" + (i + 1), 12, colSub(), true);
-                rank.setLayoutParams(new LinearLayout.LayoutParams(dp(34), WRAP));
-                TextView scoreView = tv(str(item, "score", "-"), 20, colAccent(), true);
-                scoreView.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP, 1f));
-                row.addView(rank);
-                row.addView(scoreView);
-                row.addView(tv(String.format(Locale.US, "%.2f%%", probability),
-                    13, colText(), true));
-                box.addView(row);
-                if (i < top.length() - 1) box.addView(divider());
-            }
-        }
-
-        JSONObject rates = result.optJSONObject("rates");
-        if (rates != null) {
-            box.addView(sectionTitle("Parámetros del modelo"));
-            box.addView(techLine("Goles esperados",
-                String.format(Locale.US, "%.2f - %.2f",
-                    rates.optDouble("lambdaHome", 0), rates.optDouble("lambdaAway", 0))));
-            box.addView(techLine("Historial previo",
-                result.optInt("historyMatches", 0) + " partidos"));
-            box.addView(techLine("Muestra local/visita",
-                rates.optInt("homeMatches", 0) + " / " + rates.optInt("awayMatches", 0)));
-        }
-
-        box.addView(sectionTitle("Control estadístico"));
-        box.addView(techLine("rho", "0 · valor por defecto validado"));
-        box.addView(techLine("Masa omitida",
-            String.format(Locale.US, "%.3f%%", result.optDouble("omittedMass", 0) * 100.0)));
-        JSONArray seasons = result.optJSONArray("seasons");
-        if (seasons != null) {
-            StringBuilder seasonText = new StringBuilder();
-            for (int i = 0; i < seasons.length(); i++) {
-                if (i > 0) seasonText.append(", ");
-                seasonText.append(seasons.optString(i));
-            }
-            box.addView(techLine("Temporadas", seasonText.toString()));
-        }
-        box.addView(tv("Motor experimental validado únicamente para Premier League. " +
-            "Probabilidades estadísticas, no garantías.", 11, colSub(), false));
-        TextView close = tv("Cerrar", 14, colAccent(), true);
-        close.setGravity(Gravity.END);
-        close.setPadding(0, dp(16), 0, 0);
-        close.setOnClickListener(v -> d.dismiss());
-        box.addView(close);
-        scroll.addView(box);
-        d.setContentView(scroll);
-        d.show();
         Window w = d.getWindow();
         if (w != null) {
             w.setBackgroundDrawableResource(android.R.color.transparent);

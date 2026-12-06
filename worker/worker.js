@@ -1,5 +1,3 @@
-import { parseFootballDataCsv, predictFixture } from "./live.mjs";
-
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
@@ -2571,79 +2569,6 @@ __name22222(compareRoute, "compareRoute");
 __name222222(compareRoute, "compareRoute");
 __name2222222(compareRoute, "compareRoute");
 __name22222222(compareRoute, "compareRoute");
-
-function isValidFixtureId(value) {
-  return /^\d+$/.test(String(value ?? ""));
-}
-function seasonCodesForKickoff(kickoff) {
-  const date = new Date(kickoff);
-  if (!Number.isFinite(date.getTime())) throw new TypeError("Invalid fixture kickoff");
-  const year = date.getUTCFullYear();
-  const start = date.getUTCMonth() >= 6 ? year : year - 1;
-  return [start - 3, start - 2, start - 1, start].map((first) =>
-    String(first).slice(-2) + String(first + 1).slice(-2)
-  );
-}
-async function loadExactusSeason(season, env, optional = false) {
-  const key = "exactus:football-data:E0:" + season;
-  const cached = await kvGet(env, key);
-  if (cached) return cached;
-  const result = await fetch("https://www.football-data.co.uk/mmz4281/" + season + "/E0.csv");
-  if (!result.ok) {
-    if (optional && result.status === 404) return null;
-    throw new Error("Football-Data CSV unavailable for season " + season + " (" + result.status + ")");
-  }
-  const csv = new TextDecoder("windows-1252").decode(await result.arrayBuffer());
-  await kvPut(env, key, csv, 21600);
-  return csv;
-}
-async function exactusPredictRoute(url, env) {
-  const fixtureId = url.searchParams.get("fixture");
-  if (!isValidFixtureId(fixtureId)) {
-    return json({ error: "missing_fixture", message: "Usa /api/exactus/predict?fixture=<id>", engine: "EXACTUS" }, 400);
-  }
-  const metadata = await predictRoute(new URL("https://local/api/predict?fixture=" + encodeURIComponent(fixtureId)), env);
-  if (metadata.error) return json({ ...metadata, engine: "EXACTUS", canary: true }, metadata.error === "not_found" ? 404 : 422);
-  if (metadata.league !== "E0") {
-    return json({
-      error: "league_not_validated",
-      message: "EXACTUS canary solo está validado para Premier League (E0).",
-      league: metadata.league ?? null,
-      engine: "EXACTUS"
-    }, 422);
-  }
-  const seasons = seasonCodesForKickoff(metadata.kickoff);
-  const csvFiles = await Promise.all(seasons.map((season, index) =>
-    loadExactusSeason(season, env, index === seasons.length - 1)
-  ));
-  const availableSeasons = seasons.filter((season, index) => csvFiles[index] !== null);
-  const rows = csvFiles.filter((csv) => csv !== null).flatMap((csv) => parseFootballDataCsv(csv));
-  const prediction = predictFixture(rows, {
-    kickoff: metadata.kickoff,
-    home: metadata.homeCsv || metadata.home,
-    away: metadata.awayCsv || metadata.away
-  }, { warmupMatches: 60, minTeamMatches: 2, halfLifeDays: 180, shrinkK: 6 });
-  return json({
-    service: "MARCADOR ELITE",
-    engine: "EXACTUS",
-    canary: true,
-    production: false,
-    version: "1.0.0",
-    fixture: metadata.fixture,
-    league: metadata.league,
-    leagueName: metadata.leagueName,
-    kickoff: metadata.kickoff,
-    home: metadata.home,
-    away: metadata.away,
-    homeLogo: metadata.homeLogo,
-    awayLogo: metadata.awayLogo,
-    seasons: availableSeasons,
-    requestedSeasons: seasons,
-    sourceRows: rows.length,
-    ...prediction
-  });
-}
-
 var worker_default = {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(todayRoute(new URL("https://local/api/today"), env)); ctx.waitUntil(harvestTick(env));
@@ -2675,8 +2600,6 @@ var worker_default = {
           return json(await todayRoute(url, env));
         case "/api/predict":
           return json(await predictRoute(url, env));
-        case "/api/exactus/predict":
-          return exactusPredictRoute(url, env);
         case "/api/score":
           return json(await scoreRoute(url, env));
         case "/api/history":
@@ -2717,8 +2640,6 @@ var worker_default = {
   }
 };
 export {
-  worker_default as default,
-  isValidFixtureId,
-  seasonCodesForKickoff
+  worker_default as default
 };
 //# sourceMappingURL=worker.js.map

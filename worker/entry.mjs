@@ -15,6 +15,10 @@ function response(data, status = 200) {
   });
 }
 
+export function isValidFixtureId(value) {
+  return /^\\d+$/.test(String(value ?? ""));
+}
+
 export function seasonCodesForKickoff(kickoff) {
   const date = new Date(kickoff);
   if (!Number.isFinite(date.getTime())) throw new TypeError("Invalid fixture kickoff");

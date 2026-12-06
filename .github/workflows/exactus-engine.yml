@@ -5,6 +5,8 @@ on:
       - main
     paths:
       - "worker/exactus/**"
+      - "worker/entry*.mjs"
+      - "wrangler.toml"
       - ".github/workflows/exactus-engine.yml"
   pull_request:
     paths:

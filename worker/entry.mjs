@@ -107,7 +107,7 @@ export default {
         }
       });
     }
-    if (url.pathname.replace(/\\/+$/, "") === "/api/exactus/predict") {
+    if (url.pathname.replace(/\/+$/, "") === "/api/exactus/predict") {
       try {
         return await exactusPredict(request, env);
       } catch (error) {

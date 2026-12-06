@@ -16,7 +16,7 @@ function response(data, status = 200) {
 }
 
 export function isValidFixtureId(value) {
-  return /^\\d+$/.test(String(value ?? ""));
+  return /^\d+$/.test(String(value ?? ""));
 }
 
 export function seasonCodesForKickoff(kickoff) {
@@ -47,7 +47,7 @@ async function loadSeason(season, env) {
 async function exactusPredict(request, env) {
   const url = new URL(request.url);
   const fixtureId = url.searchParams.get("fixture");
-  if (!fixtureId || !/^\\d+$/.test(fixtureId)) {
+  if (!isValidFixtureId(fixtureId)) {
     return response({ error: "missing_fixture", message: "Usa /api/exactus/predict?fixture=<id>" }, 400);
   }
 

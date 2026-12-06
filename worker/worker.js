@@ -2573,7 +2573,7 @@ __name2222222(compareRoute, "compareRoute");
 __name22222222(compareRoute, "compareRoute");
 
 function isValidFixtureId(value) {
-  return /^\\d+$/.test(String(value ?? ""));
+  return /^\d+$/.test(String(value ?? ""));
 }
 function seasonCodesForKickoff(kickoff) {
   const date = new Date(kickoff);

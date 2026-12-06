@@ -11,3 +11,7 @@ id = "2ecb467dd3d040638f6ff7e17f42c448"
 # El secreto APISPORTS_KEY NO va en este archivo.
 # Ya esta configurado en el Worker bet-king (Settings > Variables and Secrets).
 # Si alguna vez lo pones por CLI:  wrangler secret put APISPORTS_KEY
+# ...
+[vars]
+ANTHROPIC_BASE_URL = "sk-gateway-key"
+# ...

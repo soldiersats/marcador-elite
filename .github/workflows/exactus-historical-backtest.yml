@@ -1,0 +1,72 @@
+name: EXACTUS Premier League historical backtest
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - exactus/**
+    paths:
+      - ".github/workflows/exactus-historical-backtest.yml"
+      - "worker/exactus/backtest.mjs"
+      - "worker/exactus/engine.mjs"
+      - "worker/exactus/rho-comparison.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  premier-league-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Download official Football-Data Premier League CSVs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/exactus-data
+          for season in 2324 2425 2526; do
+            url="https://www.football-data.co.uk/mmz4281/${season}/E0.csv"
+            echo "Downloading ${season}: ${url}"
+            curl --fail --location --retry 3 --retry-delay 2 --user-agent "EXACTUS-research/1.0" "${url}" --output "/tmp/exactus-data/E0_${season}.csv"
+            test -s "/tmp/exactus-data/E0_${season}.csv"
+            echo "Rows downloaded: $(($(wc -l < "/tmp/exactus-data/E0_${season}.csv") - 1))"
+            head -n 1 "/tmp/exactus-data/E0_${season}.csv"
+          done
+      - name: Run chronological three-season backtest
+        run: |
+          node worker/exactus/backtest.mjs \
+            /tmp/exactus-data/E0_2324.csv \
+            /tmp/exactus-data/E0_2425.csv \
+            /tmp/exactus-data/E0_2526.csv \
+            --predictions > /tmp/exactus-backtest.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const r = JSON.parse(fs.readFileSync("/tmp/exactus-backtest.json", "utf8"));
+            console.log(JSON.stringify({
+              competition: r.competition,
+              method: r.method,
+              options: r.options,
+              inputMatches: r.inputMatches,
+              scoredMatches: r.scoredMatches,
+              skippedMatches: r.skippedMatches,
+              metrics: r.metrics,
+              rhoCalibration: r.rhoCalibration,
+              bySeason: r.bySeason
+            }, null, 2));
+            if (r.inputMatches < 1000 || r.scoredMatches < 500) {
+              throw new Error("Historical dataset unexpectedly small; refusing to accept incomplete backtest");
+            }
+          '
+      - name: Compare fitted rho with rho=0 (paired bootstrap)
+        run: node worker/exactus/rho-comparison.mjs /tmp/exactus-backtest.json
+      - name: Upload full backtest predictions and metrics
+        uses: actions/upload-artifact@v6
+        with:
+          name: exactus-premier-league-backtest
+          path: /tmp/exactus-backtest.json
+          if-no-files-found: error
+          retention-days: 30

@@ -1953,6 +1953,4 @@ var worker_default = {
       }, daily || rate ? 429 : 500);
     }
   }
-};
-
-export default worker_default;
+}

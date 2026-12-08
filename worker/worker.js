@@ -739,15 +739,45 @@ function leagueAverage(rows, beforeDate) {
 // / Maher, y solo se suaviza UNA vez (dentro de pickValue, por tamaño de
 // muestra). Este valor sirve además de red de seguridad cuando no hay datos
 // suficientes para el ajuste de liga completo (ver adjustedLambdas).
+//
+// [AGREGAR] v6.2.0 — señal de tendencia (forma corta vs. forma larga).
+// teamForm() con decaimiento exponencial ya da más peso a lo reciente, pero
+// sigue siendo UN solo promedio: si un equipo lleva muchos partidos en la
+// temporada, una racha de 3-5 partidos muy buena o muy mala (una defensa
+// que de pronto encaja mucho más, un ataque en estado de gracia) se diluye
+// contra el resto del promedio y tarda en reflejarse. trendFactor() compara
+// explícitamente los últimos TREND_MATCHES partidos contra la media más
+// larga (FORM_MATCHES) y aplica un ajuste multiplicativo acotado (máximo
+// +/-25%, y solo con al menos TREND_MIN_SAMPLE partidos en la ventana
+// corta, para no reaccionar a 1-2 resultados sueltos) sobre el ataque y la
+// defensa de cada equipo, antes de construir lambda.
+var TREND_MATCHES = 5;
+var TREND_MIN_SAMPLE = 3;
+var TREND_CAP = 0.25;
+
+function trendFactor(shortPlayed, shortAvg, longAvg) {
+  if (shortPlayed < TREND_MIN_SAMPLE) return 1;
+  if (!Number.isFinite(shortAvg) || !Number.isFinite(longAvg) || longAvg <= 0) return 1;
+  const raw = shortAvg / longAvg;
+  return Math.max(1 - TREND_CAP, Math.min(1 + TREND_CAP, raw));
+}
+
 function baseLambdas(rows, homeTeam, awayTeam, beforeDate) {
   const avg = leagueAverage(rows, beforeDate);
   const H = teamForm(rows, homeTeam, beforeDate, FORM_MATCHES);
   const A = teamForm(rows, awayTeam, beforeDate, FORM_MATCHES);
+  const Hs = teamForm(rows, homeTeam, beforeDate, TREND_MATCHES);
+  const As = teamForm(rows, awayTeam, beforeDate, TREND_MATCHES);
   const hA = pickValue(H.homeFor, H.homePlayed, H.allFor, avg.home);
   const hD = pickValue(H.homeAgainst, H.homePlayed, H.allAgainst, avg.away);
   const aA = pickValue(A.awayFor, A.awayPlayed, A.allFor, avg.away);
   const aD = pickValue(A.awayAgainst, A.awayPlayed, A.allAgainst, avg.home);
-  const hAttack = hA.v, hDefence = hD.v, aAttack = aA.v, aDefence = aD.v;
+  const hAttackTrend = trendFactor(Hs.allPlayed, Hs.allFor, H.allFor);
+  const hDefenceTrend = trendFactor(Hs.allPlayed, Hs.allAgainst, H.allAgainst);
+  const aAttackTrend = trendFactor(As.allPlayed, As.allFor, A.allFor);
+  const aDefenceTrend = trendFactor(As.allPlayed, As.allAgainst, A.allAgainst);
+  const hAttack = hA.v * hAttackTrend, hDefence = hD.v * hDefenceTrend;
+  const aAttack = aA.v * aAttackTrend, aDefence = aD.v * aDefenceTrend;
   const lh = (hAttack / avg.home) * (aDefence / avg.away) * avg.home;
   const la = (aAttack / avg.away) * (hDefence / avg.home) * avg.away;
   return {
@@ -757,8 +787,10 @@ function baseLambdas(rows, homeTeam, awayTeam, beforeDate) {
       avgHome: avg.home, avgAway: avg.away, xgPct: avg.xgPct ?? 0,
       homePlayed: H.homePlayed, homeAllPlayed: H.allPlayed, homeSource: hA.src, homeDefenceSource: hD.src,
       homeAttack: hAttack, homeDefence: hDefence,
+      homeAttackTrend: Number(hAttackTrend.toFixed(3)), homeDefenceTrend: Number(hDefenceTrend.toFixed(3)),
       awayPlayed: A.awayPlayed, awayAllPlayed: A.allPlayed, awaySource: aA.src, awayDefenceSource: aD.src,
-      awayAttack: aAttack, awayDefence: aDefence
+      awayAttack: aAttack, awayDefence: aDefence,
+      awayAttackTrend: Number(aAttackTrend.toFixed(3)), awayDefenceTrend: Number(aDefenceTrend.toFixed(3))
     }
   };
 }

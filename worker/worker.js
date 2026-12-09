@@ -75,12 +75,21 @@
 // 14.[MEJORAR] norm() ahora memoiza (mismo resultado, mucho menos CPU).
 // 15.[CORRECCIÓN] /api/score cargaba "FA"/"EFLC" como si fueran CSV propios
 //    (no existen): ahora usa E0 igual que /api/today.
-// 16.[AVISO] attachOdds llama pickBook(hit.bookmakers), pero fetchOdds no guarda
-//    "bookmakers" en cada evento, así que el bloque de mercado 1X2 nunca se
-//    ejecuta (y marketLambdasFrom1x2 trata CUOTAS como probabilidades). No se
-//    ha tocado para no cambiar tu comportamiento; ver notas de entrega.
+// 16.[CORRECCIÓN] v6.3.1 — mercado 1X2 (attachOdds). Tres fallos encadenados:
+//    a) attachOdds llamaba pickBook(hit.bookmakers), pero fetchOdds no guarda
+//       "bookmakers" en el evento: el bloque NUNCA se ejecutaba y m.market
+//       quedaba siempre vacío (ahora usa homeOdds/drawOdds/awayOdds, que sí
+//       existen en el evento).
+//    b) marketLambdasFrom1x2 trataba CUOTAS como si fueran probabilidades
+//       (con una cuota baja = favorito, la "probabilidad" salía MÁS baja). Ahora
+//       convierte 1/cuota y quita el margen de la casa antes de ajustar.
+//    c) sameTeam casaba equipos con UNA sola palabra en común (Real Madrid ~
+//       Atlético de Madrid, Man City ~ Man United, Milan ~ Inter Milan). Ahora
+//       exige que todas las palabras del nombre corto estén en el largo.
+//    Efecto: m.market, lambdaGap y el EV ya se calculan de verdad. ftScore NO
+//    cambia con la fuente por defecto ("model"); solo cambia con ?source=market.
 
-var VERSION = "6.3.0";
+var VERSION = "6.3.1";
 var FDCO = "https://www.football-data.co.uk/mmz4281";
 var FDCO_NEW = "https://www.football-data.co.uk/new";
 var API = "https://v3.football.api-sports.io";
@@ -1296,24 +1305,28 @@ var TEAM_ALIASES = {
   "man utd": "manchester united", "man united": "manchester united", "spurs": "tottenham",
   "tottenham hotspur": "tottenham", "brighton & hove albion": "brighton", "west ham united": "west ham",
   "leicester city": "leicester", "ipswich town": "ipswich", "luton town": "luton", "sheffield utd": "sheffield united",
-  "afc bournemouth": "bournemouth", "newcastle united": "newcastle", "leeds united": "leeds",
+  "afc bournemouth": "bournemouth", "ac milan": "milan", "inter milan": "inter", "internazionale": "inter", "newcastle united": "newcastle", "leeds united": "leeds",
   "norwich city": "norwich", "swansea city": "swansea", "cardiff city": "cardiff", "hull city": "hull", "stoke city": "stoke"
 };
 
 var WEAK_TOKENS = { city: 1, united: 1, town: 1, rovers: 1, wanderers: 1, albion: 1, athletic: 1, county: 1, park: 1, hotspur: 1, utd: 1 };
 
 function oddsTeamKey(name) {
-  const n = norm(name);
+  const n = norm(resolveTeam(name));
   return TEAM_ALIASES[n] || n;
 }
 
 function sameTeam(a, b) {
   const ka = oddsTeamKey(a), kb = oddsTeamKey(b);
   if (ka === kb) return true;
-  const ta = ka.split(" ").filter((t) => t.length >= 4 && !WEAK_TOKENS[t]);
-  const tb = kb.split(" ").filter((t) => t.length >= 4 && !WEAK_TOKENS[t]);
-  if (!ta.length || !tb.length) return ka === kb;
-  return ta.some((t) => tb.includes(t));
+  // Inclusión completa: todas las palabras del nombre corto deben estar en el largo
+  // ("newcastle" dentro de "newcastle united"), no basta con compartir una palabra.
+  const ta = ka.split(" "), tb = kb.split(" ");
+  const short = ta.length <= tb.length ? ta : tb;
+  const long = ta.length <= tb.length ? tb : ta;
+  if (short.length === long.length) return false;
+  const strong = short.filter((t) => t.length >= 4 && !WEAK_TOKENS[t]);
+  return strong.length > 0 && short.every((t) => long.includes(t));
 }
 
 function findOdds(list, home, away, kickoff) {
@@ -1373,10 +1386,13 @@ function evOf(p, odds2) {
   return p > 0 && odds2 > 0 ? Number((p * odds2 - 1).toFixed(3)) : null;
 }
 
-function marketLambdasFrom1x2(pH, pD, pA) {
-  if (!(pH > 0) || !(pD > 0) || !(pA > 0)) return null;
-  const s = pH + pD + pA;
-  const mH = pH / s, mD = pD / s, mA = pA / s;
+function marketLambdasFrom1x2(oddsH, oddsD, oddsA) {
+  // Recibe CUOTAS decimales (>1). Se invierten y se normaliza para quitar el
+  // margen de la casa (proporcional): mH + mD + mA = 1.
+  if (!(oddsH > 1) || !(oddsD > 1) || !(oddsA > 1)) return null;
+  const iH = 1 / oddsH, iD = 1 / oddsD, iA = 1 / oddsA;
+  const s = iH + iD + iA;
+  const mH = iH / s, mD = iD / s, mA = iA / s;
   let best = null;
   // Antes: pasos de 0.2 (muy burdo). Ahora: pasos de 0.1 para un ajuste más
   // fino del lambda implícito en las cuotas 1X2.
@@ -1540,12 +1556,8 @@ async function attachOdds(matches, dateStr, env, preferred) {
         if (!hit) continue;
         m._oddsHit = hit;
         m._sport = ODDS_SPORTS[codes[i]];
-        const bk = pickBook(hit.bookmakers);
-        if (bk && bk.prices) {
-          const pD = bk.prices["Draw"];
-          const pH = bk.prices[hit.home] !== undefined ? bk.prices[hit.home] : bk.prices["Home"];
-          const pA = bk.prices[hit.away] !== undefined ? bk.prices[hit.away] : bk.prices["Away"];
-          const mk = marketLambdasFrom1x2(pH, pD, pA);
+        if (hit.homeOdds && hit.drawOdds && hit.awayOdds) {
+          const mk = marketLambdasFrom1x2(hit.homeOdds, hit.drawOdds, hit.awayOdds);
           if (mk) {
             const ts = topScores(scoreMatrix(mk.home, mk.away, 0), 25);
             if (ts && ts.length) {

@@ -59,14 +59,66 @@
 // ningún env.AI.run ni modelo @cf/...). Si se agotó una cuota de
 // "Cloudflare AI", no es este Worker quien la consume.
 // =============================================================================
+//
+// v6.3.0 (esta edición)
+// 11.[AGREGAR] Mercados de goles en cada partido (campo "goals" + campos planos
+//    totalGoalsPick / homeGoalsPick / awayGoalsPick): goles TOTALES, goles del
+//    LOCAL y goles del VISITANTE (esperados, valor más probable, probabilidad,
+//    over/under, rango, portería a cero, ambos marcan). Salen de la misma matriz
+//    Poisson/Dixon-Coles del marcador exacto, por lo que son coherentes con él.
+// 12.[AGREGAR] UEFA Champions League (código "UCL", api 2) con FILTRO de ligas:
+//    solo partidos con equipos de UCL_FILTER_LEAGUES (por defecto E0, D1, SP1).
+//    Combina el histórico DOMÉSTICO de cada equipo con sus partidos de
+//    Champions de la temporada (ver bloque "UEFA Champions League" abajo).
+// 13.[AGREGAR] /api/score evalúa también los picks de goles (total, local,
+//    visitante y over/under 2.5) y puntúa partidos de Champions.
+// 14.[MEJORAR] norm() ahora memoiza (mismo resultado, mucho menos CPU).
+// 15.[CORRECCIÓN] /api/score cargaba "FA"/"EFLC" como si fueran CSV propios
+//    (no existen): ahora usa E0 igual que /api/today.
+// 16.[CORRECCIÓN] v6.3.1 — mercado 1X2 (attachOdds). Tres fallos encadenados:
+//    a) attachOdds llamaba pickBook(hit.bookmakers), pero fetchOdds no guarda
+//       "bookmakers" en el evento: el bloque NUNCA se ejecutaba y m.market
+//       quedaba siempre vacío (ahora usa homeOdds/drawOdds/awayOdds, que sí
+//       existen en el evento).
+//    b) marketLambdasFrom1x2 trataba CUOTAS como si fueran probabilidades
+//       (con una cuota baja = favorito, la "probabilidad" salía MÁS baja). Ahora
+//       convierte 1/cuota y quita el margen de la casa antes de ajustar.
+//    c) sameTeam casaba equipos con UNA sola palabra en común (Real Madrid ~
+//       Atlético de Madrid, Man City ~ Man United, Milan ~ Inter Milan). Ahora
+//       exige que todas las palabras del nombre corto estén en el largo.
+//    Efecto: m.market, lambdaGap y el EV ya se calculan de verdad. ftScore NO
+//    cambia con la fuente por defecto ("model"); solo cambia con ?source=market.
 
-var VERSION = "6.1.0";
+//
+// v6.4.0 — SIN MARCADORES INVENTADOS (quita el "1-1 en todos los partidos")
+// 17.[CORRECCIÓN] Causa de los 1-1 en masa: cuando faltaba información de un
+//    equipo (sin partidos en el CSV, nombre que no casa, Champions con equipos
+//    desconocidos), el modelo rellenaba el hueco con la MEDIA de la liga
+//    (Champions: uclUnknown -> 1.55 / 1.20 goles). Con lambdas cercanas a la
+//    media, el marcador más probable de Poisson es SIEMPRE 1-1, y se mostraba
+//    como si fuera un pronóstico real. Lo mismo pasaba con ?source=market,
+//    porque el mercado 1X2 (ya funcionando desde v6.3.1) da lambdas parecidas.
+// 18.[AGREGAR] Mínimo de datos: hace falta MIN_PICK_SAMPLE partidos previos en
+//    AMBOS equipos (analysis.enoughData). Si no se llega, el partido sale con
+//    htScore/ftScore = null, sinDatos = true y scoreStatus = "sin_datos"; no se
+//    calcula ningún marcador, goles ni cuotas para él. /api/predict igual.
+// 19.[CORRECCIÓN] La caché diaria de /api/today lleva ahora la versión en la
+//    clave (resp:<versión>:today:<fecha>) para no servir respuestas viejas con
+//    1-1 tras desplegar. Se mantiene todo lo de v6.3.1 (Champions, goles
+//    totales/local/visitante/over-under y las 3 correcciones del mercado 1X2).
+// NOTA: con ?source=market el marcador sale del mercado 1X2 y para partidos
+//    parejos el marcador más probable de Poisson suele ser 1-1 (no es un fallo
+//    de datos). Por eso la fuente por defecto sigue siendo "model".
+
+var VERSION = "6.4.0";
 var FDCO = "https://www.football-data.co.uk/mmz4281";
 var FDCO_NEW = "https://www.football-data.co.uk/new";
 var API = "https://v3.football.api-sports.io";
 var TZ = "Europe/Berlin";
 var MAX_GOALS = 7;
 var DEFAULT_RHO = -0.1;
+// Partidos previos mínimos en CADA equipo para publicar un marcador (si no, "sin datos").
+var MIN_PICK_SAMPLE = 3;
 var DECAY = 0.88;
 var FORM_MATCHES = 20;
 var SHRINK_TEAM_K = 6;
@@ -100,6 +152,7 @@ var LEAGUES = [
   { code: "P1", api: 94, name: "Primeira Liga", country: "Portugal" },
   { code: "T1", api: 203, name: "Super Lig", country: "Turkey" },
   { code: "G1", api: 197, name: "Super League Greece", country: "Greece" },
+  { code: "UCL", api: 2, name: "UEFA Champions League", country: "Europe" },
   { code: "ARG", api: 128, name: "Liga Profesional", country: "Argentina" },
   { code: "AUT", api: 218, name: "Bundesliga", country: "Austria" },
   { code: "BRA", api: 71, name: "Serie A", country: "Brazil" },
@@ -177,7 +230,9 @@ var ALIASES = {
   "fenerbahce": "Fenerbahce", "besiktas": "Besiktas", "trabzonspor": "Trabzonspor", "olympiacos": "Olympiakos",
   "olympiakos": "Olympiakos", "panathinaikos": "Panathinaikos", "aek athens": "AEK", "paok": "PAOK",
   "celtic": "Celtic", "rangers": "Rangers", "club brugge": "Club Brugge", "anderlecht": "Anderlecht",
-  "gent": "Gent", "genk": "Genk"
+  "gent": "Gent", "genk": "Genk",
+  "bayern munchen": "Bayern Munich", "olympiakos piraeus": "Olympiakos", "club brugge kv": "Club Brugge",
+  "inter milan": "Inter", "sporting": "Sp Lisbon"
 };
 
 // --- utilidades básicas (sin cambios respecto a v5.8.0) ---------------------
@@ -193,10 +248,18 @@ function json(data, status = 200) {
   });
 }
 
+var normCache = new Map();
 function norm(s) {
-  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/\b(fc|cf|sc|afc|ac|as|ss|ssc|us|cd|ud|sv|vfl|vfb|tsg|fsv|bk|if|ff|fk|sk)\b/g, " ")
-    .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  const raw = String(s || "");
+  let v = normCache.get(raw);
+  if (v === undefined) {
+    v = raw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/\b(fc|cf|sc|afc|ac|as|ss|ssc|us|cd|ud|sv|vfl|vfb|tsg|fsv|bk|if|ff|fk|sk)\b/g, " ")
+      .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    if (normCache.size > 5000) normCache.clear();
+    normCache.set(raw, v);
+  }
+  return v;
 }
 
 function resolveTeam(apiName) {
@@ -221,8 +284,8 @@ function secondsUntilEndOfDayUTC() {
 }
 
 function enabledLeagueCodes(env) {
-  const raw = (env.ENABLED_LEAGUES || "E0,FA,EFLC,D1,SP1").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
-  return raw.length ? raw : ["E0", "FA", "EFLC", "D1", "SP1"];
+  const raw = (env.ENABLED_LEAGUES || "E0,FA,EFLC,D1,SP1,UCL").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+  return raw.length ? raw : ["E0", "FA", "EFLC", "D1", "SP1", "UCL"];
 }
 
 function preferredSource(url, env) {
@@ -825,6 +888,66 @@ function outcomeProbs(m) {
   return { home: h, draw: d, away: a };
 }
 
+// --- [AGREGAR] v6.3.0 — mercados de goles: totales, local y visitante --------
+// Todo sale de la MISMA matriz de marcadores (Poisson + Dixon-Coles) que el
+// marcador exacto, así que son coherentes entre sí: si el modelo ve 2-1 como
+// marcador más probable, los goles totales/individuales se derivan de la misma
+// distribución (marginales), no de un cálculo aparte. Probabilidades en %.
+function goalMarkets(m, sample) {
+  const N = MAX_GOALS;
+  const tot = new Array(2 * N + 1).fill(0), hm = new Array(N + 1).fill(0), am = new Array(N + 1).fill(0);
+  let btts = 0;
+  for (let i = 0; i <= N; i++) {
+    for (let j = 0; j <= N; j++) {
+      const p = m[i][j];
+      tot[i + j] += p; hm[i] += p; am[j] += p;
+      if (i > 0 && j > 0) btts += p;
+    }
+  }
+  const pc = (x) => Number((x * 100).toFixed(1));
+  const describe = (dist, lines) => {
+    let exp = 0, bk = 0;
+    for (let k = 0; k < dist.length; k++) { exp += k * dist[k]; if (dist[k] > dist[bk]) bk = k; }
+    const over = {}, under = {};
+    for (const L of lines) {
+      let o = 0;
+      for (let k = 0; k < dist.length; k++) if (k > L) o += dist[k];
+      over[L] = pc(o); under[L] = pc(1 - o);
+    }
+    const top = dist.map((p, k) => ({ goals: k, p })).sort((a, b) => b.p - a.p).slice(0, 4)
+      .map((x) => ({ goals: x.goals, probability: pc(x.p) }));
+    return { expected: Number(exp.toFixed(2)), pick: bk, probability: pc(dist[bk]), top, over, under };
+  };
+  const total = describe(tot, [0.5, 1.5, 2.5, 3.5, 4.5]);
+  let bw = 0;
+  for (let k = 1; k < tot.length - 1; k++) if (tot[k] + tot[k + 1] > tot[bw] + tot[bw + 1]) bw = k;
+  total.range = { label: bw + "-" + (bw + 1), probability: pc(tot[bw] + tot[bw + 1]) };
+  total.lean = total.over["2.5"] >= 50
+    ? { line: 2.5, side: "over", probability: total.over["2.5"] }
+    : { line: 2.5, side: "under", probability: total.under["2.5"] };
+  const home = describe(hm, [0.5, 1.5, 2.5]);
+  home.scores = pc(1 - hm[0]);
+  home.cleanSheet = pc(am[0]);
+  const away = describe(am, [0.5, 1.5, 2.5]);
+  away.scores = pc(1 - am[0]);
+  away.cleanSheet = pc(hm[0]);
+  const s = Number.isFinite(sample) ? sample : null;
+  return {
+    unit: "percent", total, home, away, btts: pc(btts),
+    reliability: s === null ? null : { sample: s, level: s >= 10 ? "alta" : s >= 5 ? "media" : "baja" }
+  };
+}
+
+function pushGoalLines(lines, a) {
+  const g = a.goals;
+  if (!g) return;
+  const t = g.total, h = g.home, w = g.away;
+  lines.push("Goles totales: esperados " + t.expected + "; lo mas probable " + t.pick + " (" + t.probability + "%); rango " + t.range.label + " (" + t.range.probability + "%); mas de 2.5: " + t.over["2.5"] + "%.");
+  lines.push("Goles del local: esperados " + h.expected + "; lo mas probable " + h.pick + " (" + h.probability + "%); marca al menos 1 en el " + h.scores + "% de los casos.");
+  lines.push("Goles del visitante: esperados " + w.expected + "; lo mas probable " + w.pick + " (" + w.probability + "%); marca al menos 1 en el " + w.scores + "% de los casos.");
+  if (g.reliability) lines.push("Fiabilidad de los datos: " + g.reliability.level + " (" + g.reliability.sample + " partidos de muestra en el equipo con menos datos).");
+}
+
 function topScores(m, n) {
   const list = [];
   for (let i = 0; i <= MAX_GOALS; i++) for (let j = 0; j <= MAX_GOALS; j++) list.push({ ft: i + "-" + j, p: m[i][j] });
@@ -1045,38 +1168,53 @@ function rhoFor(code, rows, avgHome, avgAway, beforeDate) {
 }
 
 // --- análisis de un partido ---------------------------------------------------
+// v6.3.0: la parte posterior al cálculo de lambdas se extrajo a assemble() para
+// poder reutilizarla en la Champions League (cuyas lambdas salen de otro
+// camino). Para ligas domésticas el resultado es idéntico al de v6.1.0 + "goals".
 
-function analyse(rows, homeTeam, awayTeam, beforeDate, leagueCode) {
-  const avg = leagueAverage(rows, beforeDate);
-  const l = bestLambdas(rows, homeTeam, awayTeam, beforeDate);
-  const rho = rhoFor(leagueCode || "default", rows, avg.home, avg.away, beforeDate);
-  const m = scoreMatrix(l.home, l.away, rho);
+function assemble(lhome, laway, rho, half, meta) {
+  const m = scoreMatrix(lhome, laway, rho);
   const out = outcomeProbs(m);
-  const half = lambdasHt(rows, homeTeam, awayTeam, beforeDate, l.home, l.away);
-  const lh1 = half ? half.home : l.home * 0.45;
-  const la1 = half ? half.away : l.away * 0.45;
-  const lh2 = Math.max(0, l.home - lh1);
-  const la2 = Math.max(0, l.away - la1);
+  const lh1 = half ? half.home : lhome * 0.45;
+  const la1 = half ? half.away : laway * 0.45;
+  const lh2 = Math.max(0, lhome - lh1);
+  const la2 = Math.max(0, laway - la1);
   return {
     halfSource: half ? "per_team" : "share45",
     lambdaHomeHt: Number(lh1.toFixed(3)),
     lambdaAwayHt: Number(la1.toFixed(3)),
     rho: Number(rho.toFixed(3)),
-    lambdaSource: l.source,
-    inputs: Object.assign({}, l.inputs, { half: half ? half.inputs : null }),
-    lambdaHome: Number(l.home.toFixed(3)),
-    lambdaAway: Number(l.away.toFixed(3)),
-    lambdaBaseHome: Number(l.base.home.toFixed(3)),
-    lambdaBaseAway: Number(l.base.away.toFixed(3)),
-    lambdaAdjHome: l.adjusted ? Number(l.adjusted.home.toFixed(3)) : null,
-    lambdaAdjAway: l.adjusted ? Number(l.adjusted.away.toFixed(3)) : null,
+    lambdaSource: meta.lambdaSource,
+    inputs: meta.inputs,
+    lambdaHome: Number(lhome.toFixed(3)),
+    lambdaAway: Number(laway.toFixed(3)),
+    lambdaBaseHome: Number(meta.base.home.toFixed(3)),
+    lambdaBaseAway: Number(meta.base.away.toFixed(3)),
+    lambdaAdjHome: meta.adjusted ? Number(meta.adjusted.home.toFixed(3)) : null,
+    lambdaAdjAway: meta.adjusted ? Number(meta.adjusted.away.toFixed(3)) : null,
     probHome: Number(out.home.toFixed(4)),
     probDraw: Number(out.draw.toFixed(4)),
     probAway: Number(out.away.toFixed(4)),
     topFt: topScores(m, 25).map((s) => ({ ft: s.ft, p: Number(s.p.toFixed(4)) })),
     topHt: topScores(scoreMatrix(lh1, la1, 0), 25).map((s) => ({ ht: s.ft, p: Number(s.p.toFixed(4)) })),
-    topHtFt: topHtFt(lh1, la1, lh2, la2, 10).map((s) => ({ ht: s.ht, ft: s.ft, p: Number(s.p.toFixed(4)) }))
+    topHtFt: topHtFt(lh1, la1, lh2, la2, 10).map((s) => ({ ht: s.ht, ft: s.ft, p: Number(s.p.toFixed(4)) })),
+    goals: goalMarkets(m, meta.sample),
+    sample: Number.isFinite(meta.sample) ? meta.sample : 0,
+    enoughData: (Number.isFinite(meta.sample) ? meta.sample : 0) >= MIN_PICK_SAMPLE
   };
+}
+
+function analyse(rows, homeTeam, awayTeam, beforeDate, leagueCode) {
+  const avg = leagueAverage(rows, beforeDate);
+  const l = bestLambdas(rows, homeTeam, awayTeam, beforeDate);
+  const rho = rhoFor(leagueCode || "default", rows, avg.home, avg.away, beforeDate);
+  const half = lambdasHt(rows, homeTeam, awayTeam, beforeDate, l.home, l.away);
+  const sample = Math.min(l.inputs.homeAllPlayed || 0, l.inputs.awayAllPlayed || 0);
+  return assemble(l.home, l.away, rho, half, {
+    lambdaSource: l.source,
+    inputs: Object.assign({}, l.inputs, { half: half ? half.inputs : null }),
+    base: l.base, adjusted: l.adjusted, sample
+  });
 }
 
 // --- cuota de API-Football / cooldown (sin cambios) --------------------------
@@ -1145,9 +1283,13 @@ function buildExplain(a, htPick, ftPick, ftProb, useMarginal) {
   const htProbPct = htMarg ? +(htMarg.p * 100).toFixed(1) : null;
   const lines = [];
   lines.push("Goles esperados del partido: local " + a.lambdaHome + ", visitante " + a.lambdaAway + ".");
-  lines.push("El local marca " + r2(i.homeAttack) + " por partido" + srcPhrase(i.homeSource, i.homePlayed, i.homeAllPlayed, "en casa") + " y el visitante encaja " + r2(i.awayDefence) + " por partido" + srcPhrase(i.awayDefenceSource, i.awayPlayed, i.awayAllPlayed, "fuera") + ".");
-  lines.push("El visitante marca " + r2(i.awayAttack) + " por partido" + srcPhrase(i.awaySource, i.awayPlayed, i.awayAllPlayed, "fuera") + " y el local encaja " + r2(i.homeDefence) + " por partido" + srcPhrase(i.homeDefenceSource, i.homePlayed, i.homeAllPlayed, "en casa") + ".");
-  lines.push("Media de la liga: " + r2(i.avgHome) + " goles del local y " + r2(i.avgAway) + " del visitante. Fuente del ajuste: " + a.lambdaSource + (Number.isFinite(i.blendWeight) ? " (peso del detalle por equipo: " + i.blendWeight + ")" : "") + ".");
+  if (i.ucl) {
+    pushUclLines(lines, a);
+  } else {
+    lines.push("El local marca " + r2(i.homeAttack) + " por partido" + srcPhrase(i.homeSource, i.homePlayed, i.homeAllPlayed, "en casa") + " y el visitante encaja " + r2(i.awayDefence) + " por partido" + srcPhrase(i.awayDefenceSource, i.awayPlayed, i.awayAllPlayed, "fuera") + ".");
+    lines.push("El visitante marca " + r2(i.awayAttack) + " por partido" + srcPhrase(i.awaySource, i.awayPlayed, i.awayAllPlayed, "fuera") + " y el local encaja " + r2(i.homeDefence) + " por partido" + srcPhrase(i.homeDefenceSource, i.homePlayed, i.homeAllPlayed, "en casa") + ".");
+    lines.push("Media de la liga: " + r2(i.avgHome) + " goles del local y " + r2(i.avgAway) + " del visitante. Fuente del ajuste: " + a.lambdaSource + (Number.isFinite(i.blendWeight) ? " (peso del detalle por equipo: " + i.blendWeight + ")" : "") + ".");
+  }
   lines.push("Marcador final " + ftPick + " (" + +(ftProb * 100).toFixed(1) + "%). " + (useMarginal ? "Es el marcador mas probable por si solo." : "Se usa el final de la pareja HT/FT para que cuadre con el descanso."));
   if (half) {
     lines.push("Primera parte por equipo: local " + a.lambdaHomeHt + " y visitante " + a.lambdaAwayHt + " goles esperados.");
@@ -1156,16 +1298,18 @@ function buildExplain(a, htPick, ftPick, ftProb, useMarginal) {
     lines.push("Sin datos de descanso suficientes: se reparte el 45% de los goles esperados a la primera parte.");
   }
   lines.push("Descanso " + htPick + (htProbPct !== null ? " (" + htProbPct + "%)." : "."));
+  pushGoalLines(lines, a);
   return {
     ft: { score: ftPick, probability: +(ftProb * 100).toFixed(1), source: useMarginal ? "marginal" : "joint", expectedHome: a.lambdaHome, expectedAway: a.lambdaAway, alternatives: ftTop },
     ht: { score: htPick, probability: htProbPct, source: a.halfSource, expectedHome: a.lambdaHomeHt, expectedAway: a.lambdaAwayHt, alternatives: htTop },
-    inputs: {
+    inputs: i.ucl ? { ucl: i.uclSummary } : {
       league: { avgHome: r2(i.avgHome), avgAway: r2(i.avgAway) },
       home: { played: i.homePlayed, attack: r2(i.homeAttack), defence: r2(i.homeDefence) },
       away: { played: i.awayPlayed, attack: r2(i.awayAttack), defence: r2(i.awayDefence) },
       half: half ? { home: { played: half.homePlayed, attack: r2(half.homeAttack), defence: r2(half.homeDefence) }, away: { played: half.awayPlayed, attack: r2(half.awayAttack), defence: r2(half.awayDefence) } } : null
     },
-    lines
+    lines,
+    goals: a.goals || null
   };
 }
 
@@ -1177,7 +1321,7 @@ var ODDS_SPORTS = {
   P1: "soccer_portugal_primeira_liga", B1: "soccer_belgium_first_div", T1: "soccer_turkey_super_lig",
   G1: "soccer_greece_super_league", SC0: "soccer_spl", BRA: "soccer_brazil_campeonato", USA: "soccer_usa_mls",
   MEX: "soccer_mexico_ligamx", JPN: "soccer_japan_j_league", ARG: "soccer_argentina_primera_division",
-  SWE: "soccer_sweden_allsvenskan", POL: "soccer_poland_ekstraklasa", FA: "soccer_fa_cup", EFLC: "soccer_england_efl_cup"
+  SWE: "soccer_sweden_allsvenskan", POL: "soccer_poland_ekstraklasa", FA: "soccer_fa_cup", EFLC: "soccer_england_efl_cup", UCL: "soccer_uefa_champs_league"
 };
 
 var TEAM_ALIASES = {
@@ -1186,24 +1330,28 @@ var TEAM_ALIASES = {
   "man utd": "manchester united", "man united": "manchester united", "spurs": "tottenham",
   "tottenham hotspur": "tottenham", "brighton & hove albion": "brighton", "west ham united": "west ham",
   "leicester city": "leicester", "ipswich town": "ipswich", "luton town": "luton", "sheffield utd": "sheffield united",
-  "afc bournemouth": "bournemouth", "newcastle united": "newcastle", "leeds united": "leeds",
+  "afc bournemouth": "bournemouth", "ac milan": "milan", "inter milan": "inter", "internazionale": "inter", "newcastle united": "newcastle", "leeds united": "leeds",
   "norwich city": "norwich", "swansea city": "swansea", "cardiff city": "cardiff", "hull city": "hull", "stoke city": "stoke"
 };
 
 var WEAK_TOKENS = { city: 1, united: 1, town: 1, rovers: 1, wanderers: 1, albion: 1, athletic: 1, county: 1, park: 1, hotspur: 1, utd: 1 };
 
 function oddsTeamKey(name) {
-  const n = norm(name);
+  const n = norm(resolveTeam(name));
   return TEAM_ALIASES[n] || n;
 }
 
 function sameTeam(a, b) {
   const ka = oddsTeamKey(a), kb = oddsTeamKey(b);
   if (ka === kb) return true;
-  const ta = ka.split(" ").filter((t) => t.length >= 4 && !WEAK_TOKENS[t]);
-  const tb = kb.split(" ").filter((t) => t.length >= 4 && !WEAK_TOKENS[t]);
-  if (!ta.length || !tb.length) return ka === kb;
-  return ta.some((t) => tb.includes(t));
+  // Inclusión completa: todas las palabras del nombre corto deben estar en el largo
+  // ("newcastle" dentro de "newcastle united"), no basta con compartir una palabra.
+  const ta = ka.split(" "), tb = kb.split(" ");
+  const short = ta.length <= tb.length ? ta : tb;
+  const long = ta.length <= tb.length ? tb : ta;
+  if (short.length === long.length) return false;
+  const strong = short.filter((t) => t.length >= 4 && !WEAK_TOKENS[t]);
+  return strong.length > 0 && short.every((t) => long.includes(t));
 }
 
 function findOdds(list, home, away, kickoff) {
@@ -1263,10 +1411,13 @@ function evOf(p, odds2) {
   return p > 0 && odds2 > 0 ? Number((p * odds2 - 1).toFixed(3)) : null;
 }
 
-function marketLambdasFrom1x2(pH, pD, pA) {
-  if (!(pH > 0) || !(pD > 0) || !(pA > 0)) return null;
-  const s = pH + pD + pA;
-  const mH = pH / s, mD = pD / s, mA = pA / s;
+function marketLambdasFrom1x2(oddsH, oddsD, oddsA) {
+  // Recibe CUOTAS decimales (>1). Se invierten y se normaliza para quitar el
+  // margen de la casa (proporcional): mH + mD + mA = 1.
+  if (!(oddsH > 1) || !(oddsD > 1) || !(oddsA > 1)) return null;
+  const iH = 1 / oddsH, iD = 1 / oddsD, iA = 1 / oddsA;
+  const s = iH + iD + iA;
+  const mH = iH / s, mD = iD / s, mA = iA / s;
   let best = null;
   // Antes: pasos de 0.2 (muy burdo). Ahora: pasos de 0.1 para un ajuste más
   // fino del lambda implícito en las cuotas 1X2.
@@ -1430,12 +1581,8 @@ async function attachOdds(matches, dateStr, env, preferred) {
         if (!hit) continue;
         m._oddsHit = hit;
         m._sport = ODDS_SPORTS[codes[i]];
-        const bk = pickBook(hit.bookmakers);
-        if (bk && bk.prices) {
-          const pD = bk.prices["Draw"];
-          const pH = bk.prices[hit.home] !== undefined ? bk.prices[hit.home] : bk.prices["Home"];
-          const pA = bk.prices[hit.away] !== undefined ? bk.prices[hit.away] : bk.prices["Away"];
-          const mk = marketLambdasFrom1x2(pH, pD, pA);
+        if (hit.homeOdds && hit.drawOdds && hit.awayOdds) {
+          const mk = marketLambdasFrom1x2(hit.homeOdds, hit.drawOdds, hit.awayOdds);
           if (mk) {
             const ts = topScores(scoreMatrix(mk.home, mk.away, 0), 25);
             if (ts && ts.length) {
@@ -1562,7 +1709,7 @@ async function oddsDiagRoute(url, env) {
 function toStoredMatch(mm) {
   return {
     id: mm.id, league: mm.league, home: mm.home, away: mm.away, homeCsv: mm.homeCsv, awayCsv: mm.awayCsv,
-    htScore: mm.htScore, ftScore: mm.ftScore,
+    htScore: mm.htScore, ftScore: mm.ftScore, sinDatos: Boolean(mm.sinDatos),
     modelScore: mm.modelScore ?? null, modelProbability: mm.modelProbability ?? null,
     marketScore: mm.market ? mm.market.score : null, marketProbability: mm.market ? mm.market.probability : null,
     marketSource: mm.market ? mm.market.source : null,
@@ -1570,6 +1717,10 @@ function toStoredMatch(mm) {
     jointProbability: mm.jointProbability, ftProbability: mm.ftProbability, confidence: mm.confidence,
     ftConfidence: mm.ftConfidence ?? null, ftConcentration: mm.ftConcentration ?? null,
     lambdaHome: mm.lambdaHome ?? null, lambdaAway: mm.lambdaAway ?? null,
+    totalGoalsPick: mm.totalGoalsPick ?? null, totalGoalsProbability: mm.totalGoalsProbability ?? null,
+    homeGoalsPick: mm.homeGoalsPick ?? null, homeGoalsProbability: mm.homeGoalsProbability ?? null,
+    awayGoalsPick: mm.awayGoalsPick ?? null, awayGoalsProbability: mm.awayGoalsProbability ?? null,
+    over25Probability: mm.goals ? mm.goals.total.over["2.5"] : null,
     lambdaGap: mm.bookOdds?.lambdaGap ?? null, lambdaGapBase: mm.bookOdds?.lambdaGapBase ?? null, lambdaGapAdj: mm.bookOdds?.lambdaGapAdj ?? null
   };
 }
@@ -1580,7 +1731,7 @@ async function todayRoute(url, env) {
   if (Number.isNaN(date.getTime())) return { error: "bad_date", message: "Usa ?date=YYYY-MM-DD" };
   const fresh = url.searchParams.get("fresh") === "1";
   const preferred = preferredSource(url, env);
-  const respKey = KV_RESP + "today:" + dateStr;
+  const respKey = KV_RESP + VERSION + ":today:" + dateStr;
   if (!fresh) {
     const cachedResp = await kvGet(env, respKey, "json");
     if (cachedResp && Array.isArray(cachedResp.matches)) {
@@ -1601,20 +1752,33 @@ async function todayRoute(url, env) {
   });
   const csvCache = new Map();
   const matches = [];
+  const uclCtx = makeUclContext(env, date, dateStr);
   for (const f of selected) {
     const league = BY_API.get(f.league.id);
     const homeApi = f.teams?.home?.name || "";
     const awayApi = f.teams?.away?.name || "";
     const csvLeagueCode = (league.code === "FA" || league.code === "EFLC") ? "E0" : league.code;
-    if (!csvCache.has(league.code)) csvCache.set(league.code, await loadLeague(csvLeagueCode, date, env));
-    let rows = csvCache.get(league.code);
     const home = resolveTeam(homeApi);
     const away = resolveTeam(awayApi);
-    rows = await withLowerLeague(league, date, env, rows, home, away);
+    let rows = [];
     let analysis = null;
-    if (rows.length) {
-      try { analysis = analyse(rows, home, away, dateStr, csvLeagueCode); } catch (_) { analysis = null; }
+    if (league.code === "UCL") {
+      let u = null;
+      try { u = await uclAnalysis(f, uclCtx, env, { filter: true }); } catch (_) { u = null; }
+      if (u && u.skip) continue;
+      analysis = u ? u.analysis : null;
+    } else {
+      if (!csvCache.has(league.code)) csvCache.set(league.code, await loadLeague(csvLeagueCode, date, env));
+      rows = csvCache.get(league.code);
+      rows = await withLowerLeague(league, date, env, rows, home, away);
+      if (rows.length) {
+        try { analysis = analyse(rows, home, away, dateStr, csvLeagueCode); } catch (_) { analysis = null; }
+      }
     }
+    // v6.4.0: sin datos suficientes NO se publica ningún marcador (ni 1-1 ni otro).
+    const sample = analysis ? analysis.sample : 0;
+    const sinDatos = !analysis || !analysis.enoughData;
+    if (sinDatos) analysis = null;
     const bestHtFt = analysis?.topHtFt?.[0] || null;
     const bestFt = analysis?.topFt?.[0] || null;
     const confidence = analysis ? Math.max(analysis.probHome, analysis.probDraw, analysis.probAway) : 0;
@@ -1650,20 +1814,28 @@ async function todayRoute(url, env) {
       isCup: league.code === "FA" || league.code === "EFLC",
       cupPlEligible: !(league.code === "FA" || league.code === "EFLC") || rows.some((r) => norm(r.home) === norm(home) || norm(r.away) === norm(home) || norm(r.home) === norm(away) || norm(r.away) === norm(away)),
       hasStats: Boolean(analysis),
+      sinDatos, scoreStatus: sinDatos ? "sin_datos" : "ok", sample,
       htScore: htPick, ftScore: ftPick,
       htProbability: +(htProb * 100).toFixed(1), ftProbability: +(ftProb * 100).toFixed(1),
+      competition: league.code === "UCL" ? "UEFA Champions League" : league.name,
+      totalGoalsPick: analysis ? analysis.goals.total.pick : null,
+      totalGoalsProbability: analysis ? analysis.goals.total.probability : null,
+      homeGoalsPick: analysis ? analysis.goals.home.pick : null,
+      homeGoalsProbability: analysis ? analysis.goals.home.probability : null,
+      awayGoalsPick: analysis ? analysis.goals.away.pick : null,
+      awayGoalsProbability: analysis ? analysis.goals.away.probability : null,
       ftSource: useMarginal ? "marginal" : "joint",
       explain, fairOdds, jointProbability: joint, ftConfidence, ftConcentration,
       confidence: +(confidence * 100).toFixed(1),
       ...(analysis ? (({ probHome, probDraw, probAway, ...rest }) => rest)(analysis) : {})
     });
   }
-  const visible = matches.filter((m) => m.hasStats && (!m.isCup || m.cupPlEligible));
+  const visible = matches.filter((m) => !m.isCup || m.cupPlEligible);
   visible.sort((a, b) => b.confidence - a.confidence);
-  await attachOdds(visible, dateStr, env, preferred);
+  await attachOdds(visible.filter((m) => !m.sinDatos), dateStr, env, preferred);
   const payload = {
     service: "MARCADOR ELITE", version: VERSION, date: dateStr, timezone: TZ,
-    matchesFound: found, matchesSelected: visible.length, servedFrom: "live",
+    matchesFound: found, matchesSelected: visible.length, matchesSinDatos: visible.filter((m) => m.sinDatos).length, servedFrom: "live",
     cachedAt: new Date().toISOString(),
     scoreSource: preferred,
     enabledLeagues: enabled,
@@ -1686,17 +1858,40 @@ async function predictRoute(url, env) {
   const date = new Date(f.fixture?.date || Date.now());
   const matchDate = date.toISOString().slice(0, 10);
   const csvLeagueCode = (league.code === "FA" || league.code === "EFLC") ? "E0" : league.code;
-  let rows = await loadLeague(csvLeagueCode, date, env);
   const home = resolveTeam(f.teams?.home?.name || "");
   const away = resolveTeam(f.teams?.away?.name || "");
+  if (league.code === "UCL") {
+    const u = await uclAnalysis(f, makeUclContext(env, date, matchDate), env, { filter: false });
+    const head = {
+      service: "MARCADOR ELITE", version: VERSION, fixture: Number(id), league: league.code, leagueName: league.name, country: league.country,
+      kickoff: f.fixture?.date ?? null, home: f.teams?.home?.name ?? null, away: f.teams?.away?.name ?? null,
+      homeCsv: home, awayCsv: away, homeLogo: f.teams?.home?.logo ?? null, awayLogo: f.teams?.away?.logo ?? null
+    };
+    if (!u || !u.analysis || !u.analysis.enoughData) return Object.assign(head, sinDatosInfo(u && u.analysis));
+    return Object.assign(head, u.analysis, { sinDatos: false, scoreStatus: "ok" });
+  }
+  let rows = await loadLeague(csvLeagueCode, date, env);
   rows = await withLowerLeague(league, date, env, rows, home, away);
   return {
     service: "MARCADOR ELITE", version: VERSION, fixture: Number(id), league: league.code, leagueName: league.name, country: league.country,
     kickoff: f.fixture?.date ?? null, home: f.teams?.home?.name ?? null, away: f.teams?.away?.name ?? null,
     homeCsv: home, awayCsv: away, homeLogo: f.teams?.home?.logo ?? null, awayLogo: f.teams?.away?.logo ?? null,
     historyRows: rows.length,
-    ...(rows.length ? analyse(rows, home, away, matchDate, csvLeagueCode) : { error: "no_csv_data" })
+    ...predictBody(rows, home, away, matchDate, csvLeagueCode)
   };
+}
+
+function sinDatosInfo(a) {
+  return {
+    sinDatos: true, scoreStatus: "sin_datos", ftScore: null, htScore: null, sample: a ? a.sample : 0, minSample: MIN_PICK_SAMPLE,
+    message: "Sin datos suficientes (se necesitan al menos " + MIN_PICK_SAMPLE + " partidos previos de cada equipo): no se publica marcador."
+  };
+}
+function predictBody(rows, home, away, matchDate, code) {
+  if (!rows.length) return Object.assign({ error: "no_csv_data" }, sinDatosInfo(null));
+  const a = analyse(rows, home, away, matchDate, code);
+  if (!a.enoughData) return sinDatosInfo(a);
+  return Object.assign({ sinDatos: false, scoreStatus: "ok" }, a);
 }
 
 async function diagRoute(url, env) {
@@ -1751,8 +1946,9 @@ async function scoreRoute(url, env) {
   const cache = new Map();
   const results = [];
   let settled = 0, htSettled = 0, hitFt = 0, hitHt = 0, hitBoth = 0;
+  let gSettled = 0, hitTotal = 0, hitHomeG = 0, hitAwayG = 0, hitOver = 0, overSettled = 0;
   for (const p of stored.matches) {
-    if (!cache.has(p.league)) cache.set(p.league, await loadLeague(p.league, date, env));
+    if (!cache.has(p.league)) cache.set(p.league, await rowsForScoring(p.league, date, dateStr, env));
     const rows = cache.get(p.league);
     const hk = norm(p.homeCsv || p.home), ak = norm(p.awayCsv || p.away);
     if (!p.ftScore) { results.push({ home: p.home, away: p.away, league: p.league, status: "sin_pronostico" }); continue; }
@@ -1769,13 +1965,26 @@ async function scoreRoute(url, env) {
     if (okFt) hitFt++;
     if (okHt === true) hitHt++;
     if (okBoth === true) hitBoth++;
+    const realTotal = row.fthg + row.ftag;
+    const okTotal = p.totalGoalsPick == null ? null : p.totalGoalsPick === realTotal;
+    const okHomeG = p.homeGoalsPick == null ? null : p.homeGoalsPick === row.fthg;
+    const okAwayG = p.awayGoalsPick == null ? null : p.awayGoalsPick === row.ftag;
+    const okOver = p.over25Probability == null ? null : ((p.over25Probability >= 50) === (realTotal >= 3));
+    if (okTotal !== null) { gSettled++; if (okTotal) hitTotal++; if (okHomeG) hitHomeG++; if (okAwayG) hitAwayG++; }
+    if (okOver !== null) { overSettled++; if (okOver) hitOver++; }
     results.push({
       home: p.home, away: p.away, league: p.league, matchDate: row.date,
       predHt: p.htScore, realHt, predFt: p.ftScore, realFt,
       modelScore: p.modelScore ?? null, marketScore: p.marketScore ?? null, marketSource: p.marketSource ?? null,
       jointProbability: p.jointProbability, confidence: p.confidence, ftProbability: p.ftProbability ?? null, ftConcentration: p.ftConcentration ?? null,
       htStatus: okHt === null ? "sin_datos" : (okHt ? "acertado" : "fallado"), ftStatus: okFt ? "acertado" : "fallado",
-      okHt, okFt, okBoth
+      okHt, okFt, okBoth,
+      goals: {
+        realTotal, predTotal: p.totalGoalsPick ?? null, okTotal,
+        realHome: row.fthg, predHome: p.homeGoalsPick ?? null, okHome: okHomeG,
+        realAway: row.ftag, predAway: p.awayGoalsPick ?? null, okAway: okAwayG,
+        over25Probability: p.over25Probability ?? null, okOver25Side: okOver
+      }
     });
   }
   const pct = (n) => (settled ? +(n * 100 / settled).toFixed(1) : 0);
@@ -1783,6 +1992,15 @@ async function scoreRoute(url, env) {
     service: "MARCADOR ELITE", version: VERSION, date: dateStr, savedAt: stored.savedAt ?? null,
     total: stored.matches.length, settled, htSettled, hitFt, hitHt, hitBoth,
     pctFt: pct(hitFt), pctHt: htSettled ? +(hitHt * 100 / htSettled).toFixed(1) : 0, pctBoth: pct(hitBoth),
+    goals: {
+      settled: gSettled, hitTotal, hitHome: hitHomeG, hitAway: hitAwayG,
+      pctTotal: gSettled ? +(hitTotal * 100 / gSettled).toFixed(1) : null,
+      pctHome: gSettled ? +(hitHomeG * 100 / gSettled).toFixed(1) : null,
+      pctAway: gSettled ? +(hitAwayG * 100 / gSettled).toFixed(1) : null,
+      over25Settled: overSettled, hitOver25Side: hitOver,
+      pctOver25Side: overSettled ? +(hitOver * 100 / overSettled).toFixed(1) : null,
+      note: "Acierto del valor mas probable de goles. Referencias ORIENTATIVAS (de memoria, no medidas con tus datos): total exacto ~25-30%, goles de un equipo ~35-45%, lado over/under 2.5 ~55-60%. Mide con tus propios dias en /api/score."
+    },
     note: "settled = partidos con resultado en el CSV. El descanso solo existe en ligas de /mmz4281/.",
     results
   };
@@ -1911,6 +2129,263 @@ async function sourceCompareRoute(url, env) {
     market1x2: { matches: acc.market1x2.n, hits: acc.market1x2.hit, pct: pct(acc.market1x2) },
     marketCorrectScore: { matches: acc.marketCs.n, hits: acc.marketCs.hit, pct: pct(acc.marketCs) }
   };
+}
+
+// =============================================================================
+// [AGREGAR] v6.3.0 — UEFA Champions League con filtro de ligas
+//
+// Idea: la Champions no tiene CSV en football-data, así que cada equipo se
+// valora con DOS fuentes y se combinan de forma bayesiana:
+//   1) COMPETICIÓN DOMÉSTICA: ataque/defensa relativos a la media de SU liga
+//      (mismos datos y misma forma con decaimiento y tendencia que ya usa el
+//      Worker), multiplicados por un factor de nivel de liga.
+//   2) COMPETICIÓN ACTUAL: los partidos de Champions ya jugados esta temporada
+//      (API-Football, 1 sola llamada cacheada 12 h). Se compara lo que el
+//      modelo doméstico habría esperado con lo que de verdad pasó y se corrige
+//      cada equipo con un prior de UCL_PRIOR_K partidos (poca muestra = poco
+//      ajuste; más partidos = más peso a lo visto en Champions).
+//   3) Una calibración global ajusta el nivel de goles de la competición.
+//
+// FILTRO: solo se muestran partidos donde juegue al menos un equipo de las
+// ligas de UCL_FILTER_LEAGUES (por defecto E0, D1, SP1 = Premier, Bundesliga y
+// La Liga). UCL_FILTER_MODE=both exige que lo sean los dos.
+//
+// SUPUESTOS A REVISAR: los factores de nivel de liga (UCL_LEAGUE_FACTOR) son
+// valores iniciales puestos a mano (no medidos); se pueden cambiar con la
+// variable UCL_LEAGUE_FACTORS, p. ej. "E0=1,SP1=1,D1=0.98". No se modela la
+// vuelta de eliminatorias, prórroga ni sedes neutrales (final).
+// =============================================================================
+
+var UCL_API_ID = 2;
+var UCL_DEFAULT_DOMESTIC = ["E0", "SP1", "D1", "I1", "F1", "P1", "N1"];
+var UCL_LEAGUE_FACTOR = { E0: 1.0, SP1: 1.0, D1: 0.98, I1: 0.97, F1: 0.93, P1: 0.9, N1: 0.88 };
+var UCL_DEFAULT_FACTOR = 0.85;
+var UCL_PRIOR_K = 4;
+var UCL_AVG_K = 24;
+var UCL_GLOBAL_K = 30;
+var UCL_AVG_HOME = 1.55;
+var UCL_AVG_AWAY = 1.2;
+var UCL_MIN_DOMESTIC = 3;
+
+function csvList(v, def) {
+  const a = String(v || "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+  return a.length ? a : def;
+}
+function uclFilterCodes(env) { return csvList(env.UCL_FILTER_LEAGUES, ["E0", "D1", "SP1"]); }
+function uclFilterMode(env) { return String(env.UCL_FILTER_MODE || "any").toLowerCase() === "both" ? "both" : "any"; }
+function uclDomesticCodes(env) { return csvList(env.UCL_DOMESTIC_LEAGUES, UCL_DEFAULT_DOMESTIC); }
+function uclFactor(code, env) {
+  if (!code) return UCL_DEFAULT_FACTOR;
+  for (const part of String(env.UCL_LEAGUE_FACTORS || "").split(",")) {
+    const kv = part.split("=");
+    if (kv.length === 2 && kv[0].trim().toUpperCase() === code && Number(kv[1]) > 0) return Number(kv[1]);
+  }
+  return UCL_LEAGUE_FACTOR[code] !== undefined ? UCL_LEAGUE_FACTOR[code] : UCL_DEFAULT_FACTOR;
+}
+function uclSeason(date) {
+  const y = date.getUTCFullYear();
+  return date.getUTCMonth() + 1 >= 7 ? y : y - 1;
+}
+
+function uclRowsFromFixtures(resp) {
+  const rows = [];
+  for (const f of resp || []) {
+    const sc = f.score || {};
+    const ft = sc.fulltime && sc.fulltime.home != null && sc.fulltime.away != null ? sc.fulltime : f.goals;
+    if (!ft || ft.home == null || ft.away == null) continue;
+    const ht = sc.halftime || {};
+    rows.push({
+      date: String((f.fixture && f.fixture.date) || "").slice(0, 10),
+      home: resolveTeam((f.teams && f.teams.home && f.teams.home.name) || ""),
+      away: resolveTeam((f.teams && f.teams.away && f.teams.away.name) || ""),
+      fthg: Number(ft.home), ftag: Number(ft.away),
+      hthg: ht.home != null ? Number(ht.home) : null, htag: ht.away != null ? Number(ht.away) : null,
+      hxg: null, axg: null, ucl: true
+    });
+  }
+  return rows.filter((r) => r.home && r.away && Number.isFinite(r.fthg) && Number.isFinite(r.ftag));
+}
+
+// Resultados de la Champions de la temporada (1 llamada, cacheada por apiGet).
+async function loadUclRows(date, env) {
+  try {
+    const resp = await apiGet("/fixtures?league=" + UCL_API_ID + "&season=" + uclSeason(date) + "&status=FT-AET-PEN", env);
+    return { rows: uclRowsFromFixtures(resp), ok: true };
+  } catch (err) {
+    return { rows: [], ok: false, error: String(err && err.message ? err.message : err).slice(0, 160) };
+  }
+}
+
+// Resultados de UN día (para /api/score): caché corta para no quedarse con datos previos al partido.
+async function loadUclDayRows(date, dateStr, env) {
+  try {
+    const resp = await apiGet("/fixtures?league=" + UCL_API_ID + "&season=" + uclSeason(date) + "&date=" + dateStr, env, 3600);
+    return uclRowsFromFixtures(resp.filter((f) => ["FT", "AET", "PEN"].includes(f.fixture && f.fixture.status && f.fixture.status.short)));
+  } catch (_) {
+    return [];
+  }
+}
+
+async function rowsForScoring(leagueCode, date, dateStr, env) {
+  if (leagueCode === "UCL") return loadUclDayRows(date, dateStr, env);
+  return loadLeague(leagueCode === "FA" || leagueCode === "EFLC" ? "E0" : leagueCode, date, env);
+}
+
+function makeUclContext(env, date, dateStr) {
+  const ctx = { dateStr, leagueRows: new Map(), clP: null, sets: new WeakMap(), domCache: new Map() };
+  ctx.rows = async (code) => {
+    if (!ctx.leagueRows.has(code)) {
+      let r = [];
+      try { r = await loadLeague(code, date, env); } catch (_) { r = []; }
+      ctx.leagueRows.set(code, r);
+    }
+    return ctx.leagueRows.get(code);
+  };
+  ctx.hasTeam = (rows, name) => {
+    let s = ctx.sets.get(rows);
+    if (!s) {
+      s = new Set();
+      for (const r of rows) { s.add(norm(r.home)); s.add(norm(r.away)); }
+      ctx.sets.set(rows, s);
+    }
+    return s.has(norm(name));
+  };
+  // Coincidencia EXACTA tras norm()+alias (sin búsqueda difusa: evita que "Union Saint-Gilloise" caiga en "Union Berlin").
+  ctx.leagueOf = async (name, codes) => {
+    for (const c of codes) {
+      const rows = await ctx.rows(c);
+      if (rows.length && ctx.hasTeam(rows, name)) return c;
+    }
+    return null;
+  };
+  ctx.cl = () => { if (!ctx.clP) ctx.clP = loadUclRows(date, env); return ctx.clP; };
+  ctx.dom = async (name) => {
+    const key = norm(name);
+    if (ctx.domCache.has(key)) return ctx.domCache.get(key);
+    const code = await ctx.leagueOf(name, uclDomesticCodes(env));
+    const d = code ? uclDomestic(await ctx.rows(code), name, dateStr, code, env) : uclUnknown(env);
+    ctx.domCache.set(key, d);
+    return d;
+  };
+  return ctx;
+}
+
+function uclUnknown(env) {
+  const f = uclFactor(null, env);
+  return { att: f, def: 1 / f, n: 0, code: null, factor: f, source: "unknown" };
+}
+
+// Ataque/defensa relativos a la media de la liga del equipo (todas sus jornadas, local+visitante).
+function uclDomestic(rows, name, dateStr, code, env) {
+  const f = uclFactor(code, env);
+  const avg = leagueAverage(rows, dateStr);
+  const per = (avg.home + avg.away) / 2;
+  const F = teamForm(rows, name, dateStr, FORM_MATCHES);
+  if (!per || !F.allPlayed || F.allPlayed < UCL_MIN_DOMESTIC) {
+    return { att: f, def: 1 / f, n: F.allPlayed || 0, code, factor: f, source: "league_prior" };
+  }
+  const Hs = teamForm(rows, name, dateStr, TREND_MATCHES);
+  const attRaw = (F.allFor / per) * trendFactor(Hs.allPlayed, Hs.allFor, F.allFor);
+  const defRaw = (F.allAgainst / per) * trendFactor(Hs.allPlayed, Hs.allAgainst, F.allAgainst);
+  const w = F.allPlayed / (F.allPlayed + SHRINK_TEAM_K);
+  const att = w * attRaw + (1 - w);
+  const def = w * defRaw + (1 - w);
+  return { att: att * f, def: def / f, n: F.allPlayed, code, factor: f, source: "domestic" };
+}
+
+async function uclAnalysis(f, ctx, env, opts) {
+  const home = resolveTeam((f.teams && f.teams.home && f.teams.home.name) || "");
+  const away = resolveTeam((f.teams && f.teams.away && f.teams.away.name) || "");
+  const filterCodes = uclFilterCodes(env), mode = uclFilterMode(env);
+  const hF = await ctx.leagueOf(home, filterCodes);
+  const aF = await ctx.leagueOf(away, filterCodes);
+  const pass = mode === "both" ? Boolean(hF && aF) : Boolean(hF || aF);
+  if (opts && opts.filter && !pass) return { skip: true, reason: "fuera_del_filtro" };
+
+  const cl = await ctx.cl();
+  const dateStr = ctx.dateStr;
+  const pool = cl.rows.filter((r) => r.date && r.date < dateStr);
+  const names = new Set([home, away]);
+  for (const r of pool) { names.add(r.home); names.add(r.away); }
+  const domMap = new Map();
+  for (const n of names) domMap.set(norm(n), await ctx.dom(n));
+
+  // nivel medio de goles de la competición (con prior hacia valores típicos)
+  let sh = 0, sa = 0;
+  for (const r of pool) { sh += r.fthg; sa += r.ftag; }
+  const N = pool.length, wAvg = N / (N + UCL_AVG_K);
+  const avg = {
+    home: wAvg * (N ? sh / N : UCL_AVG_HOME) + (1 - wAvg) * UCL_AVG_HOME,
+    away: wAvg * (N ? sa / N : UCL_AVG_AWAY) + (1 - wAvg) * UCL_AVG_AWAY
+  };
+  const lamDom = (hd, ad) => ({ home: avg.home * hd.att * ad.def, away: avg.away * ad.att * hd.def });
+  const clampL = (v) => Math.max(0.15, Math.min(4.5, v));
+  const clampF = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  // calibración global: ¿el modelo doméstico acierta el nivel de goles en Champions?
+  let obs = 0, exp = 0;
+  for (const r of pool) {
+    const l = lamDom(domMap.get(norm(r.home)), domMap.get(norm(r.away)));
+    exp += l.home + l.away; obs += r.fthg + r.ftag;
+  }
+  const lamBar = N ? exp / N : 0;
+  const cal = N ? clampF((obs + UCL_GLOBAL_K * lamBar) / (exp + UCL_GLOBAL_K * lamBar), 0.8, 1.25) : 1;
+
+  // forma en la competición actual: observado vs esperado, con prior de UCL_PRIOR_K partidos
+  const teamFactors = (name) => {
+    const key = norm(name);
+    let n = 0, Of = 0, Ef = 0, Oa = 0, Ea = 0;
+    for (const r of pool) {
+      const isH = norm(r.home) === key, isA = norm(r.away) === key;
+      if (!isH && !isA) continue;
+      const l = lamDom(domMap.get(norm(r.home)), domMap.get(norm(r.away)));
+      n++;
+      if (isH) { Ef += cal * l.home; Ea += cal * l.away; Of += r.fthg; Oa += r.ftag; }
+      else { Ef += cal * l.away; Ea += cal * l.home; Of += r.ftag; Oa += r.fthg; }
+    }
+    if (!n) return { n: 0, att: 1, def: 1, gf: null, ga: null };
+    const mf = Ef / n, ma = Ea / n;
+    return {
+      n, att: clampF((Of + UCL_PRIOR_K * mf) / (Ef + UCL_PRIOR_K * mf), 0.6, 1.6),
+      def: clampF((Oa + UCL_PRIOR_K * ma) / (Ea + UCL_PRIOR_K * ma), 0.6, 1.6),
+      gf: Number((Of / n).toFixed(2)), ga: Number((Oa / n).toFixed(2))
+    };
+  };
+  const hd = domMap.get(norm(home)), ad = domMap.get(norm(away));
+  const hf = teamFactors(home), af = teamFactors(away);
+  const lh = clampL(cal * avg.home * hd.att * hf.att * ad.def * af.def);
+  const la = clampL(cal * avg.away * ad.att * af.att * hd.def * hf.def);
+  const base = { home: clampL(avg.home * hd.att * ad.def), away: clampL(avg.away * ad.att * hd.def) };
+  const rho = rhoFor("UCL", pool, avg.home, avg.away, dateStr);
+  const r2 = (v) => Number(Number(v).toFixed(2));
+  const side = (d, t) => ({
+    league: d.code, factor: d.factor, domesticPlayed: d.n, domesticSource: d.source,
+    attack: r2(d.att), defence: r2(d.def), uclPlayed: t.n, uclGoalsFor: t.gf, uclGoalsAgainst: t.ga,
+    uclAttackAdj: r2(t.att), uclDefenceAdj: r2(t.def)
+  });
+  const sample = Math.min(hd.n + hf.n, ad.n + af.n);
+  const analysis = assemble(lh, la, rho, null, {
+    lambdaSource: "ucl_domestic+ucl_form",
+    inputs: {
+      ucl: true, avgHome: avg.home, avgAway: avg.away,
+      uclSummary: { uclMatchesUsed: N, calibration: r2(cal), avgHome: r2(avg.home), avgAway: r2(avg.away), home: side(hd, hf), away: side(ad, af) }
+    },
+    base, adjusted: null, sample
+  });
+  analysis.ucl = {
+    homeLeague: hd.code, awayLeague: ad.code, filter: filterCodes, mode, passedFilter: pass,
+    formSource: cl.ok ? (N ? "ucl_results" : "no_ucl_matches_yet") : "unavailable", formError: cl.ok ? null : cl.error
+  };
+  return { analysis };
+}
+
+function pushUclLines(lines, a) {
+  const s = a.inputs.uclSummary;
+  const one = (label, x) => label + " (" + (x.league || "liga no encontrada") + "): ataque " + x.attack + "x y defensa " + x.defence + "x respecto a la media de su liga (ya con factor de nivel " + x.factor + ")"
+    + (x.uclPlayed ? "; en Champions lleva " + x.uclPlayed + " partidos, marca " + x.uclGoalsFor + " y encaja " + x.uclGoalsAgainst + " por partido (ajuste x" + x.uclAttackAdj + " ataque, x" + x.uclDefenceAdj + " defensa)." : "; aun sin partidos de Champions esta temporada.");
+  lines.push(one("Local", s.home));
+  lines.push(one("Visitante", s.away));
+  lines.push("Media de la Champions: " + s.avgHome + " goles del local y " + s.avgAway + " del visitante (" + s.uclMatchesUsed + " partidos usados; calibracion x" + s.calibration + "). Fuente del ajuste: " + a.lambdaSource + ".");
 }
 
 // --- entrada del Worker -------------------------------------------------------

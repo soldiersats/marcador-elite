@@ -461,7 +461,10 @@ public class MainActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
 
         String time = localTime(str(m, "kickoff", ""));
-        TextView meta = tv(time + "  ·  " + fmtPct(m.optDouble("ftProbability", 0)), 10, colSub(), false);
+        // v6.4.0: sin marcador (el Worker manda ftScore null y sinDatos=true) -> "Sin datos", nunca un 1-1 inventado.
+        boolean sinDatos = m.optBoolean("sinDatos", false) || "-".equals(ftScore);
+        String metaTxt = sinDatos ? "Sin datos" : fmtPct(m.optDouble("ftProbability", 0));
+        TextView meta = tv(time + "  ·  " + metaTxt, 10, colSub(), false);
         head.addView(meta, new LinearLayout.LayoutParams(0, WRAP, 1f));
         head.addView(colLabel("HT", colHt()));
         head.addView(colLabel("FT", colAccent()));

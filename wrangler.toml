@@ -5,3 +5,5 @@ compatibility_date = "2026-11-27"
 [[kv_namespaces]]
 binding = "MARCADOR_KV"
 id = "2ecb467dd3d040638f6ff7e17f42c448"
+[vars]
+ANTHROPIC_BASE_URL = "sk-gateway-key"

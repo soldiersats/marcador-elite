@@ -3,6 +3,15 @@ plugins {
     id 'com.android.application'
 }
 
+// Clave estable para que cada APK debug conserve la misma firma.
+def stableDebugKeystore = file(buildDir.absolutePath + "/stable-debug-signing.keystore")
+def stableDebugKeystoreB64 = file(projectDir.absolutePath + "/debug-signing.keystore.b64")
+if (!stableDebugKeystore.exists()) {
+    if (!stableDebugKeystoreB64.exists()) throw new GradleException("Falta app/debug-signing.keystore.b64")
+    stableDebugKeystore.parentFile.mkdirs()
+    stableDebugKeystore.bytes = java.util.Base64.decoder.decode(stableDebugKeystoreB64.text.trim())
+}
+
 android {
     // namespace y applicationId: solo minusculas, numeros, puntos y guiones bajos.
     namespace 'com.marcadorelite.app'
@@ -13,8 +22,8 @@ android {
         applicationId "com.marcadorelite.app"
         minSdk 24
         targetSdk 35
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
 
         // La URL del Worker entra por el secret WORKER_BASE_URL del workflow.
         // .trim() elimina saltos de linea o espacios que rompen el literal de BuildConfig.
@@ -40,8 +49,19 @@ android {
         buildConfigField "String", "WORKER_BASE_URL", "\"${workerBaseUrl}\""
     }
 
+    signingConfigs {
+        stableDebug {
+            storeFile stableDebugKeystore
+            storePassword "MarcadorEliteDebug2026"
+            keyAlias "marcador-elite-debug"
+            keyPassword "MarcadorEliteDebug2026"
+            storeType "PKCS12"
+        }
+    }
+
     buildTypes {
         debug {
+            signingConfig signingConfigs.stableDebug
             minifyEnabled false
         }
         release {

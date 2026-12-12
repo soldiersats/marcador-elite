@@ -6,7 +6,9 @@ var __defProp2 = Object.defineProperty;
 var __name2 = /* @__PURE__ */ __name((target, value) => __defProp2(target, "name", { value, configurable: true }), "__name");
 var __defProp22 = Object.defineProperty;
 var __name22 = /* @__PURE__ */ __name2((target, value) => __defProp22(target, "name", { value, configurable: true }), "__name");
-var VERSION = "6.4.2";
+var __defProp222 = Object.defineProperty;
+var __name222 = /* @__PURE__ */ __name22((target, value) => __defProp222(target, "name", { value, configurable: true }), "__name");
+var VERSION = "6.4.5";
 var FDCO = "https://www.football-data.co.uk/mmz4281";
 var FDCO_NEW = "https://www.football-data.co.uk/new";
 var API = "https://v3.football.api-sports.io";
@@ -308,6 +310,7 @@ function json(data, status = 200) {
 __name(json, "json");
 __name2(json, "json");
 __name22(json, "json");
+__name222(json, "json");
 var normCache = /* @__PURE__ */ new Map();
 function norm(s) {
   const raw = String(s || "");
@@ -322,18 +325,21 @@ function norm(s) {
 __name(norm, "norm");
 __name2(norm, "norm");
 __name22(norm, "norm");
+__name222(norm, "norm");
 function resolveTeam(apiName) {
   return ALIASES[norm(apiName)] || apiName;
 }
 __name(resolveTeam, "resolveTeam");
 __name2(resolveTeam, "resolveTeam");
 __name22(resolveTeam, "resolveTeam");
+__name222(resolveTeam, "resolveTeam");
 function todayISO() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(/* @__PURE__ */ new Date());
 }
 __name(todayISO, "todayISO");
 __name2(todayISO, "todayISO");
 __name22(todayISO, "todayISO");
+__name222(todayISO, "todayISO");
 function seasonCode(d) {
   const y = d.getUTCFullYear();
   const m = d.getUTCMonth() + 1;
@@ -343,6 +349,7 @@ function seasonCode(d) {
 __name(seasonCode, "seasonCode");
 __name2(seasonCode, "seasonCode");
 __name22(seasonCode, "seasonCode");
+__name222(seasonCode, "seasonCode");
 function secondsUntilEndOfDayUTC() {
   const now = /* @__PURE__ */ new Date();
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
@@ -351,6 +358,7 @@ function secondsUntilEndOfDayUTC() {
 __name(secondsUntilEndOfDayUTC, "secondsUntilEndOfDayUTC");
 __name2(secondsUntilEndOfDayUTC, "secondsUntilEndOfDayUTC");
 __name22(secondsUntilEndOfDayUTC, "secondsUntilEndOfDayUTC");
+__name222(secondsUntilEndOfDayUTC, "secondsUntilEndOfDayUTC");
 function enabledLeagueCodes(env) {
   const raw = (env.ENABLED_LEAGUES || "E0,FA,EFLC,D1,SP1,UCL").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
   return raw.length ? raw : ["E0", "FA", "EFLC", "D1", "SP1", "UCL"];
@@ -358,6 +366,7 @@ function enabledLeagueCodes(env) {
 __name(enabledLeagueCodes, "enabledLeagueCodes");
 __name2(enabledLeagueCodes, "enabledLeagueCodes");
 __name22(enabledLeagueCodes, "enabledLeagueCodes");
+__name222(enabledLeagueCodes, "enabledLeagueCodes");
 function preferredSource(url, env) {
   const q = (url.searchParams.get("source") || "").toLowerCase();
   if (q === "market" || q === "model") return q;
@@ -367,6 +376,7 @@ function preferredSource(url, env) {
 __name(preferredSource, "preferredSource");
 __name2(preferredSource, "preferredSource");
 __name22(preferredSource, "preferredSource");
+__name222(preferredSource, "preferredSource");
 var memCache = /* @__PURE__ */ new Map();
 var KV_CSV = "csv:";
 var KV_API = "api:";
@@ -387,6 +397,7 @@ async function kvGet(env, key, type) {
 __name(kvGet, "kvGet");
 __name2(kvGet, "kvGet");
 __name22(kvGet, "kvGet");
+__name222(kvGet, "kvGet");
 async function kvPut(env, key, value, ttl) {
   if (!env.MARCADOR_KV) return;
   try {
@@ -397,6 +408,7 @@ async function kvPut(env, key, value, ttl) {
 __name(kvPut, "kvPut");
 __name2(kvPut, "kvPut");
 __name22(kvPut, "kvPut");
+__name222(kvPut, "kvPut");
 async function fetchCsv(url, env) {
   if (memCache.has(url)) return memCache.get(url);
   const hit = await kvGet(env, KV_CSV + url);
@@ -432,6 +444,7 @@ async function fetchCsv(url, env) {
 __name(fetchCsv, "fetchCsv");
 __name2(fetchCsv, "fetchCsv");
 __name22(fetchCsv, "fetchCsv");
+__name222(fetchCsv, "fetchCsv");
 function parseCsvDate(s) {
   if (!s) return null;
   const t = String(s).trim();
@@ -450,6 +463,7 @@ function parseCsvDate(s) {
 __name(parseCsvDate, "parseCsvDate");
 __name2(parseCsvDate, "parseCsvDate");
 __name22(parseCsvDate, "parseCsvDate");
+__name222(parseCsvDate, "parseCsvDate");
 function dayDiff(a, b) {
   const da = (/* @__PURE__ */ new Date(a + "T00:00:00Z")).getTime();
   const db = (/* @__PURE__ */ new Date(b + "T00:00:00Z")).getTime();
@@ -459,6 +473,7 @@ function dayDiff(a, b) {
 __name(dayDiff, "dayDiff");
 __name2(dayDiff, "dayDiff");
 __name22(dayDiff, "dayDiff");
+__name222(dayDiff, "dayDiff");
 function pickRowForDate(candidates, dateStr) {
   if (!candidates.length) return null;
   const dated = candidates.filter((r) => r.date);
@@ -476,6 +491,7 @@ function pickRowForDate(candidates, dateStr) {
 __name(pickRowForDate, "pickRowForDate");
 __name2(pickRowForDate, "pickRowForDate");
 __name22(pickRowForDate, "pickRowForDate");
+__name222(pickRowForDate, "pickRowForDate");
 function parseCsv(text) {
   const lines = text.trim().split(/\r?\n/);
   if (lines.length < 2) return [];
@@ -493,6 +509,7 @@ function parseCsv(text) {
 __name(parseCsv, "parseCsv");
 __name2(parseCsv, "parseCsv");
 __name22(parseCsv, "parseCsv");
+__name222(parseCsv, "parseCsv");
 function normalizeRows(raw) {
   if (!raw.length) return [];
   const isNew = Object.prototype.hasOwnProperty.call(raw[0], "Home");
@@ -532,6 +549,7 @@ function normalizeRows(raw) {
 __name(normalizeRows, "normalizeRows");
 __name2(normalizeRows, "normalizeRows");
 __name22(normalizeRows, "normalizeRows");
+__name222(normalizeRows, "normalizeRows");
 function rowFor(r, side) {
   if (side === "home") return r.hxg !== null && r.hxg !== void 0 ? r.hxg : r.fthg;
   return r.axg !== null && r.axg !== void 0 ? r.axg : r.ftag;
@@ -539,6 +557,7 @@ function rowFor(r, side) {
 __name(rowFor, "rowFor");
 __name2(rowFor, "rowFor");
 __name22(rowFor, "rowFor");
+__name222(rowFor, "rowFor");
 var xgMapCache = null;
 var XG_MAP_TTL_MS = 6 * 3600 * 1e3;
 async function appendXgDay(env, date, rec) {
@@ -561,6 +580,7 @@ async function appendXgDay(env, date, rec) {
 __name(appendXgDay, "appendXgDay");
 __name2(appendXgDay, "appendXgDay");
 __name22(appendXgDay, "appendXgDay");
+__name222(appendXgDay, "appendXgDay");
 async function buildXgMap(env) {
   if (xgMapCache && Date.now() - xgMapCache.builtAt < XG_MAP_TTL_MS) return xgMapCache.map;
   const map = /* @__PURE__ */ new Map();
@@ -600,6 +620,7 @@ async function buildXgMap(env) {
 __name(buildXgMap, "buildXgMap");
 __name2(buildXgMap, "buildXgMap");
 __name22(buildXgMap, "buildXgMap");
+__name222(buildXgMap, "buildXgMap");
 function applyHarvestedXg(rows, xgMap) {
   if (!xgMap || !xgMap.size) return rows;
   for (const r of rows) {
@@ -616,6 +637,7 @@ function applyHarvestedXg(rows, xgMap) {
 __name(applyHarvestedXg, "applyHarvestedXg");
 __name2(applyHarvestedXg, "applyHarvestedXg");
 __name22(applyHarvestedXg, "applyHarvestedXg");
+__name222(applyHarvestedXg, "applyHarvestedXg");
 var LOWER_LEAGUE = { E0: "E1", E1: "E2", E2: "E3", E3: "EC" };
 function countTeam(rows, name) {
   const key = norm(name);
@@ -626,6 +648,7 @@ function countTeam(rows, name) {
 __name(countTeam, "countTeam");
 __name2(countTeam, "countTeam");
 __name22(countTeam, "countTeam");
+__name222(countTeam, "countTeam");
 var MIN_VENUE_MATCHES = 5;
 async function withLowerLeague(league, date, env, rows, home, away) {
   const lowerCode = LOWER_LEAGUE[league.code];
@@ -643,6 +666,7 @@ async function withLowerLeague(league, date, env, rows, home, away) {
 __name(withLowerLeague, "withLowerLeague");
 __name2(withLowerLeague, "withLowerLeague");
 __name22(withLowerLeague, "withLowerLeague");
+__name222(withLowerLeague, "withLowerLeague");
 async function harvestRange(fromStr, toStr, env) {
   const key = env.PITCHAPI_KEY;
   if (!key) return { error: "missing_key" };
@@ -676,7 +700,7 @@ async function harvestRange(fromStr, toStr, env) {
       if (!per) continue;
       const g = (per.groups || []).find((x) => /expected goals/i.test(x.group_name || ""));
       if (!g) continue;
-      const pick = /* @__PURE__ */ __name22((k) => {
+      const pick = /* @__PURE__ */ __name222((k) => {
         const it = (g.items || []).find((i) => i.key === k);
         return it ? { home: it.home, away: it.away } : null;
       }, "pick");
@@ -700,6 +724,7 @@ async function harvestRange(fromStr, toStr, env) {
 __name(harvestRange, "harvestRange");
 __name2(harvestRange, "harvestRange");
 __name22(harvestRange, "harvestRange");
+__name222(harvestRange, "harvestRange");
 async function harvestTick(env) {
   const yesterday = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
   let cursor = await env.MARCADOR_KV.get("harvest:cursor");
@@ -719,6 +744,7 @@ async function harvestTick(env) {
 __name(harvestTick, "harvestTick");
 __name2(harvestTick, "harvestTick");
 __name22(harvestTick, "harvestTick");
+__name222(harvestTick, "harvestTick");
 async function harvestXgRoute(url, env) {
   const key = env.PITCHAPI_KEY;
   if (!key) return { error: "missing_key" };
@@ -758,7 +784,7 @@ async function harvestXgRoute(url, env) {
       if (!per) continue;
       const g = (per.groups || []).find((x) => /expected goals/i.test(x.group_name || ""));
       if (!g) continue;
-      const pick = /* @__PURE__ */ __name22((k) => {
+      const pick = /* @__PURE__ */ __name222((k) => {
         const it = (g.items || []).find((i) => i.key === k);
         return it ? { home: it.home, away: it.away } : null;
       }, "pick");
@@ -782,6 +808,7 @@ async function harvestXgRoute(url, env) {
 __name(harvestXgRoute, "harvestXgRoute");
 __name2(harvestXgRoute, "harvestXgRoute");
 __name22(harvestXgRoute, "harvestXgRoute");
+__name222(harvestXgRoute, "harvestXgRoute");
 async function pitchTestRoute(url, env) {
   const key = env.PITCHAPI_KEY;
   if (!key) return { error: "missing_key", hint: "guarda PITCHAPI_KEY como secreto del Worker" };
@@ -806,6 +833,7 @@ async function pitchTestRoute(url, env) {
 __name(pitchTestRoute, "pitchTestRoute");
 __name2(pitchTestRoute, "pitchTestRoute");
 __name22(pitchTestRoute, "pitchTestRoute");
+__name222(pitchTestRoute, "pitchTestRoute");
 async function loadCsvRoute(url, env) {
   const league = (url.searchParams.get("league") || "E0").toUpperCase();
   const dateStr = url.searchParams.get("date") || "2026-01-15";
@@ -817,6 +845,7 @@ async function loadCsvRoute(url, env) {
 __name(loadCsvRoute, "loadCsvRoute");
 __name2(loadCsvRoute, "loadCsvRoute");
 __name22(loadCsvRoute, "loadCsvRoute");
+__name222(loadCsvRoute, "loadCsvRoute");
 async function loadLeague(code, date, env) {
   const url = NEW_LEAGUES.has(code) ? FDCO_NEW + "/" + code + ".csv" : FDCO + "/" + seasonCode(date) + "/" + code + ".csv";
   const txt = await fetchCsv(url, env);
@@ -831,6 +860,7 @@ async function loadLeague(code, date, env) {
 __name(loadLeague, "loadLeague");
 __name2(loadLeague, "loadLeague");
 __name22(loadLeague, "loadLeague");
+__name222(loadLeague, "loadLeague");
 function pois(k, lambda) {
   if (lambda <= 0) return k === 0 ? 1 : 0;
   let p = Math.exp(-lambda);
@@ -840,6 +870,7 @@ function pois(k, lambda) {
 __name(pois, "pois");
 __name2(pois, "pois");
 __name22(pois, "pois");
+__name222(pois, "pois");
 function teamKey(rows, name) {
   const key = norm(name);
   const names = /* @__PURE__ */ new Set();
@@ -860,6 +891,7 @@ function teamKey(rows, name) {
 __name(teamKey, "teamKey");
 __name2(teamKey, "teamKey");
 __name22(teamKey, "teamKey");
+__name222(teamKey, "teamKey");
 var SHRINK_K = 8;
 function pickValue(venueValue, venuePlayed, allValue, leagueValue) {
   const hasAll = allValue !== null && allValue !== void 0;
@@ -873,6 +905,7 @@ function pickValue(venueValue, venuePlayed, allValue, leagueValue) {
 __name(pickValue, "pickValue");
 __name2(pickValue, "pickValue");
 __name22(pickValue, "pickValue");
+__name222(pickValue, "pickValue");
 function srcPhrase(src, played, allPlayed, venueWord) {
   if (src === "venue") return " " + venueWord + " (ultimos " + played + ")";
   if (src === "shrink") return " " + venueWord + " (" + played + ") mezclado con su media";
@@ -882,6 +915,7 @@ function srcPhrase(src, played, allPlayed, venueWord) {
 __name(srcPhrase, "srcPhrase");
 __name2(srcPhrase, "srcPhrase");
 __name22(srcPhrase, "srcPhrase");
+__name222(srcPhrase, "srcPhrase");
 function teamForm(rows, teamName, beforeDate, limit) {
   const key = teamKey(rows, teamName);
   const mine = rows.filter((r) => norm(r.home) === key || norm(r.away) === key);
@@ -930,6 +964,7 @@ function teamForm(rows, teamName, beforeDate, limit) {
 __name(teamForm, "teamForm");
 __name2(teamForm, "teamForm");
 __name22(teamForm, "teamForm");
+__name222(teamForm, "teamForm");
 function leagueAverage(rows, beforeDate) {
   const base = rows.filter((r) => !r.lower);
   let pool = beforeDate ? base.filter((r) => !r.date || r.date < beforeDate) : base;
@@ -946,6 +981,7 @@ function leagueAverage(rows, beforeDate) {
 __name(leagueAverage, "leagueAverage");
 __name2(leagueAverage, "leagueAverage");
 __name22(leagueAverage, "leagueAverage");
+__name222(leagueAverage, "leagueAverage");
 function baseLambdas(rows, homeTeam, awayTeam, beforeDate) {
   const avg = leagueAverage(rows, beforeDate);
   const H = teamForm(rows, homeTeam, beforeDate, FORM_MATCHES);
@@ -982,6 +1018,7 @@ function baseLambdas(rows, homeTeam, awayTeam, beforeDate) {
 __name(baseLambdas, "baseLambdas");
 __name2(baseLambdas, "baseLambdas");
 __name22(baseLambdas, "baseLambdas");
+__name222(baseLambdas, "baseLambdas");
 function scoreMatrix(lh, la, rho) {
   const r = Number.isFinite(rho) ? rho : 0;
   const m = [];
@@ -1006,6 +1043,7 @@ function scoreMatrix(lh, la, rho) {
 __name(scoreMatrix, "scoreMatrix");
 __name2(scoreMatrix, "scoreMatrix");
 __name22(scoreMatrix, "scoreMatrix");
+__name222(scoreMatrix, "scoreMatrix");
 function outcomeProbs(m) {
   let h = 0, d = 0, a = 0;
   for (let i = 0; i <= MAX_GOALS; i++) for (let j = 0; j <= MAX_GOALS; j++) {
@@ -1018,6 +1056,7 @@ function outcomeProbs(m) {
 __name(outcomeProbs, "outcomeProbs");
 __name2(outcomeProbs, "outcomeProbs");
 __name22(outcomeProbs, "outcomeProbs");
+__name222(outcomeProbs, "outcomeProbs");
 function goalMarkets(m, sample) {
   const N = MAX_GOALS;
   const tot = new Array(2 * N + 1).fill(0), hm = new Array(N + 1).fill(0), am = new Array(N + 1).fill(0);
@@ -1031,8 +1070,8 @@ function goalMarkets(m, sample) {
       if (i > 0 && j > 0) btts += p;
     }
   }
-  const pc = /* @__PURE__ */ __name22((x) => Number((x * 100).toFixed(1)), "pc");
-  const describe = /* @__PURE__ */ __name22((dist, lines) => {
+  const pc = /* @__PURE__ */ __name222((x) => Number((x * 100).toFixed(1)), "pc");
+  const describe = /* @__PURE__ */ __name222((dist, lines) => {
     let exp = 0, bk = 0;
     for (let k = 0; k < dist.length; k++) {
       exp += k * dist[k];
@@ -1072,6 +1111,7 @@ function goalMarkets(m, sample) {
 __name(goalMarkets, "goalMarkets");
 __name2(goalMarkets, "goalMarkets");
 __name22(goalMarkets, "goalMarkets");
+__name222(goalMarkets, "goalMarkets");
 function pushGoalLines(lines, a) {
   const g = a.goals;
   if (!g) return;
@@ -1084,6 +1124,7 @@ function pushGoalLines(lines, a) {
 __name(pushGoalLines, "pushGoalLines");
 __name2(pushGoalLines, "pushGoalLines");
 __name22(pushGoalLines, "pushGoalLines");
+__name222(pushGoalLines, "pushGoalLines");
 function topScores(m, n) {
   const list = [];
   for (let i = 0; i <= MAX_GOALS; i++) for (let j = 0; j <= MAX_GOALS; j++) list.push({ ft: i + "-" + j, p: m[i][j] });
@@ -1093,6 +1134,7 @@ function topScores(m, n) {
 __name(topScores, "topScores");
 __name2(topScores, "topScores");
 __name22(topScores, "topScores");
+__name222(topScores, "topScores");
 function topHtFt(lh1, la1, lh2, la2, n) {
   const list = [];
   for (let h1 = 0; h1 <= 4; h1++) {
@@ -1114,6 +1156,7 @@ function topHtFt(lh1, la1, lh2, la2, n) {
 __name(topHtFt, "topHtFt");
 __name2(topHtFt, "topHtFt");
 __name22(topHtFt, "topHtFt");
+__name222(topHtFt, "topHtFt");
 var MAX_LAMBDA_HALF = 2.5;
 var MIN_LAMBDA_HALF = 0.05;
 function teamFormHt(rows, teamName, beforeDate, limit) {
@@ -1159,6 +1202,7 @@ function teamFormHt(rows, teamName, beforeDate, limit) {
 __name(teamFormHt, "teamFormHt");
 __name2(teamFormHt, "teamFormHt");
 __name22(teamFormHt, "teamFormHt");
+__name222(teamFormHt, "teamFormHt");
 function leagueAverageHt(rows, beforeDate) {
   const withHt = rows.filter((r) => !r.lower && r.hthg !== null && r.htag !== null);
   let pool = beforeDate ? withHt.filter((r) => !r.date || r.date < beforeDate) : withHt;
@@ -1174,6 +1218,7 @@ function leagueAverageHt(rows, beforeDate) {
 __name(leagueAverageHt, "leagueAverageHt");
 __name2(leagueAverageHt, "leagueAverageHt");
 __name22(leagueAverageHt, "leagueAverageHt");
+__name222(leagueAverageHt, "leagueAverageHt");
 function lambdasHt(rows, homeTeam, awayTeam, beforeDate, lh, la) {
   const avgHt = leagueAverageHt(rows, beforeDate);
   if (!avgHt) return null;
@@ -1213,6 +1258,7 @@ function lambdasHt(rows, homeTeam, awayTeam, beforeDate, lh, la) {
 __name(lambdasHt, "lambdasHt");
 __name2(lambdasHt, "lambdasHt");
 __name22(lambdasHt, "lambdasHt");
+__name222(lambdasHt, "lambdasHt");
 var adjCache = /* @__PURE__ */ new Map();
 function fitLeague(rows, before) {
   const played = rows.filter((r) => r.date && (!before || r.date < before));
@@ -1268,6 +1314,7 @@ function fitLeague(rows, before) {
 __name(fitLeague, "fitLeague");
 __name2(fitLeague, "fitLeague");
 __name22(fitLeague, "fitLeague");
+__name222(fitLeague, "fitLeague");
 function adjustedLambdas(rows, homeTeam, awayTeam, beforeDate) {
   const first = rows[0] || {};
   const key = rows.length + "|" + (first.home || "") + "|" + (first.date || "") + "|" + (beforeDate || "");
@@ -1290,6 +1337,7 @@ function adjustedLambdas(rows, homeTeam, awayTeam, beforeDate) {
 __name(adjustedLambdas, "adjustedLambdas");
 __name2(adjustedLambdas, "adjustedLambdas");
 __name22(adjustedLambdas, "adjustedLambdas");
+__name222(adjustedLambdas, "adjustedLambdas");
 function bestLambdas(rows, homeTeam, awayTeam, beforeDate) {
   const base = baseLambdas(rows, homeTeam, awayTeam, beforeDate);
   const adj = adjustedLambdas(rows, homeTeam, awayTeam, beforeDate);
@@ -1305,6 +1353,7 @@ function bestLambdas(rows, homeTeam, awayTeam, beforeDate) {
 __name(bestLambdas, "bestLambdas");
 __name2(bestLambdas, "bestLambdas");
 __name22(bestLambdas, "bestLambdas");
+__name222(bestLambdas, "bestLambdas");
 var rhoCache = /* @__PURE__ */ new Map();
 function estimateRho(rows, avgHome, avgAway, beforeDate) {
   const base = rows.filter((r) => !r.lower && (!beforeDate || !r.date || r.date < beforeDate) && Number.isFinite(r.fthg) && Number.isFinite(r.ftag));
@@ -1340,6 +1389,7 @@ function estimateRho(rows, avgHome, avgAway, beforeDate) {
 __name(estimateRho, "estimateRho");
 __name2(estimateRho, "estimateRho");
 __name22(estimateRho, "estimateRho");
+__name222(estimateRho, "estimateRho");
 function rhoFor(code, rows, avgHome, avgAway, beforeDate) {
   const cacheKey = code + "|" + (beforeDate || "");
   const hit = rhoCache.get(cacheKey);
@@ -1351,6 +1401,7 @@ function rhoFor(code, rows, avgHome, avgAway, beforeDate) {
 __name(rhoFor, "rhoFor");
 __name2(rhoFor, "rhoFor");
 __name22(rhoFor, "rhoFor");
+__name222(rhoFor, "rhoFor");
 function assemble(lhome, laway, rho, half, meta) {
   const m = scoreMatrix(lhome, laway, rho);
   const out = outcomeProbs(m);
@@ -1385,6 +1436,7 @@ function assemble(lhome, laway, rho, half, meta) {
 __name(assemble, "assemble");
 __name2(assemble, "assemble");
 __name22(assemble, "assemble");
+__name222(assemble, "assemble");
 function analyse(rows, homeTeam, awayTeam, beforeDate, leagueCode) {
   const avg = leagueAverage(rows, beforeDate);
   const l = bestLambdas(rows, homeTeam, awayTeam, beforeDate);
@@ -1402,6 +1454,7 @@ function analyse(rows, homeTeam, awayTeam, beforeDate, leagueCode) {
 __name(analyse, "analyse");
 __name2(analyse, "analyse");
 __name22(analyse, "analyse");
+__name222(analyse, "analyse");
 async function cooldownLeft(env) {
   const cd = await kvGet(env, KV_COOLDOWN, "json");
   if (!cd || !cd.until) return 0;
@@ -1411,12 +1464,14 @@ async function cooldownLeft(env) {
 __name(cooldownLeft, "cooldownLeft");
 __name2(cooldownLeft, "cooldownLeft");
 __name22(cooldownLeft, "cooldownLeft");
+__name222(cooldownLeft, "cooldownLeft");
 async function startCooldown(env) {
   await kvPut(env, KV_COOLDOWN, JSON.stringify({ until: Date.now() + COOLDOWN_SECONDS * 1e3, at: (/* @__PURE__ */ new Date()).toISOString() }), COOLDOWN_SECONDS);
 }
 __name(startCooldown, "startCooldown");
 __name2(startCooldown, "startCooldown");
 __name22(startCooldown, "startCooldown");
+__name222(startCooldown, "startCooldown");
 async function apiGet(path, env, ttl = FIXTURE_TTL) {
   const cacheKey = KV_API + path;
   const cached = await kvGet(env, cacheKey, "json");
@@ -1449,6 +1504,7 @@ async function apiGet(path, env, ttl = FIXTURE_TTL) {
 __name(apiGet, "apiGet");
 __name2(apiGet, "apiGet");
 __name22(apiGet, "apiGet");
+__name222(apiGet, "apiGet");
 async function leaguesRoute() {
   return {
     service: "MARCADOR ELITE",
@@ -1461,6 +1517,7 @@ async function leaguesRoute() {
 __name(leaguesRoute, "leaguesRoute");
 __name2(leaguesRoute, "leaguesRoute");
 __name22(leaguesRoute, "leaguesRoute");
+__name222(leaguesRoute, "leaguesRoute");
 function fairOdd(p) {
   if (!p || p <= 0) return null;
   return Number((1 / p).toFixed(2));
@@ -1468,10 +1525,11 @@ function fairOdd(p) {
 __name(fairOdd, "fairOdd");
 __name2(fairOdd, "fairOdd");
 __name22(fairOdd, "fairOdd");
+__name222(fairOdd, "fairOdd");
 function buildExplain(a, htPick, ftPick, ftProb, useMarginal) {
   const i = a.inputs || {};
   const half = i.half || null;
-  const r2 = /* @__PURE__ */ __name22((v) => v === null || v === void 0 || Number.isNaN(v) ? null : Number(Number(v).toFixed(2)), "r2");
+  const r2 = /* @__PURE__ */ __name222((v) => v === null || v === void 0 || Number.isNaN(v) ? null : Number(Number(v).toFixed(2)), "r2");
   const ftTop = (a.topFt || []).slice(0, 3).map((s) => ({ score: s.ft, probability: +(s.p * 100).toFixed(1) }));
   const htTop = (a.topHt || []).slice(0, 3).map((s) => ({ score: s.ht, probability: +(s.p * 100).toFixed(1) }));
   const htMarg = (a.topHt || []).find((s) => s.ht === htPick) || null;
@@ -1510,6 +1568,7 @@ function buildExplain(a, htPick, ftPick, ftProb, useMarginal) {
 __name(buildExplain, "buildExplain");
 __name2(buildExplain, "buildExplain");
 __name22(buildExplain, "buildExplain");
+__name222(buildExplain, "buildExplain");
 var ODDS_SPORTS = {
   E0: "soccer_epl",
   E1: "soccer_efl_champ",
@@ -1571,6 +1630,7 @@ function oddsTeamKey(name) {
 __name(oddsTeamKey, "oddsTeamKey");
 __name2(oddsTeamKey, "oddsTeamKey");
 __name22(oddsTeamKey, "oddsTeamKey");
+__name222(oddsTeamKey, "oddsTeamKey");
 function sameTeam(a, b) {
   const ka = oddsTeamKey(a), kb = oddsTeamKey(b);
   if (ka === kb) return true;
@@ -1584,6 +1644,7 @@ function sameTeam(a, b) {
 __name(sameTeam, "sameTeam");
 __name2(sameTeam, "sameTeam");
 __name22(sameTeam, "sameTeam");
+__name222(sameTeam, "sameTeam");
 function findOdds(list, home, away, kickoff) {
   const t = kickoff ? new Date(kickoff).getTime() : null;
   let best = null, bestDiff = Infinity;
@@ -1602,6 +1663,7 @@ function findOdds(list, home, away, kickoff) {
 __name(findOdds, "findOdds");
 __name2(findOdds, "findOdds");
 __name22(findOdds, "findOdds");
+__name222(findOdds, "findOdds");
 function pickBook(bookmakers) {
   if (!bookmakers || !bookmakers.length) return null;
   const x = bookmakers.find((b2) => /1x/i.test(b2.key) || /1x/i.test(b2.title || ""));
@@ -1615,6 +1677,7 @@ function pickBook(bookmakers) {
 __name(pickBook, "pickBook");
 __name2(pickBook, "pickBook");
 __name22(pickBook, "pickBook");
+__name222(pickBook, "pickBook");
 async function fetchOdds(sport, dateStr, env) {
   const key = env.ODDS_API_KEY;
   if (!key) return [];
@@ -1657,12 +1720,14 @@ async function fetchOdds(sport, dateStr, env) {
 __name(fetchOdds, "fetchOdds");
 __name2(fetchOdds, "fetchOdds");
 __name22(fetchOdds, "fetchOdds");
+__name222(fetchOdds, "fetchOdds");
 function evOf(p, odds2) {
   return p > 0 && odds2 > 0 ? Number((p * odds2 - 1).toFixed(3)) : null;
 }
 __name(evOf, "evOf");
 __name2(evOf, "evOf");
 __name22(evOf, "evOf");
+__name222(evOf, "evOf");
 function marketLambdasFrom1x2(oddsH, oddsD, oddsA) {
   if (!(oddsH > 1) || !(oddsD > 1) || !(oddsA > 1)) return null;
   const iH = 1 / oddsH, iD = 1 / oddsD, iA = 1 / oddsA;
@@ -1690,6 +1755,7 @@ function marketLambdasFrom1x2(oddsH, oddsD, oddsA) {
 __name(marketLambdasFrom1x2, "marketLambdasFrom1x2");
 __name2(marketLambdasFrom1x2, "marketLambdasFrom1x2");
 __name22(marketLambdasFrom1x2, "marketLambdasFrom1x2");
+__name222(marketLambdasFrom1x2, "marketLambdasFrom1x2");
 function bookOddsFrom(m, hit, scores) {
   const ftMap = scores && scores.ft ? scores.ft : null;
   const htMap = scores && scores.ht ? scores.ht : null;
@@ -1721,6 +1787,7 @@ function bookOddsFrom(m, hit, scores) {
 __name(bookOddsFrom, "bookOddsFrom");
 __name2(bookOddsFrom, "bookOddsFrom");
 __name22(bookOddsFrom, "bookOddsFrom");
+__name222(bookOddsFrom, "bookOddsFrom");
 var SCORE_MARKET_FT = "correct_score";
 var SCORE_MARKET_HT = "correct_score_h1";
 var KV_HT_SCORE_OFF = "csht:off";
@@ -1735,6 +1802,7 @@ function scoreKey(name) {
 __name(scoreKey, "scoreKey");
 __name2(scoreKey, "scoreKey");
 __name22(scoreKey, "scoreKey");
+__name222(scoreKey, "scoreKey");
 async function fetchScoreMarket(sport, eventId, market, env) {
   const key = env.ODDS_API_KEY;
   if (!key) return null;
@@ -1767,6 +1835,7 @@ async function fetchScoreMarket(sport, eventId, market, env) {
 __name(fetchScoreMarket, "fetchScoreMarket");
 __name2(fetchScoreMarket, "fetchScoreMarket");
 __name22(fetchScoreMarket, "fetchScoreMarket");
+__name222(fetchScoreMarket, "fetchScoreMarket");
 async function fetchScoreOdds(sport, eventId, env, withHt) {
   if (!env.ODDS_API_KEY || !sport || !eventId) return null;
   const cacheKey = "cs2:" + eventId;
@@ -1797,6 +1866,7 @@ async function fetchScoreOdds(sport, eventId, env, withHt) {
 __name(fetchScoreOdds, "fetchScoreOdds");
 __name2(fetchScoreOdds, "fetchScoreOdds");
 __name22(fetchScoreOdds, "fetchScoreOdds");
+__name222(fetchScoreOdds, "fetchScoreOdds");
 function withFeatured(m, preferred) {
   if (preferred === "market" && m.market && m.market.score) {
     m.ftScore = m.market.score;
@@ -1814,6 +1884,7 @@ function withFeatured(m, preferred) {
 __name(withFeatured, "withFeatured");
 __name2(withFeatured, "withFeatured");
 __name22(withFeatured, "withFeatured");
+__name222(withFeatured, "withFeatured");
 async function attachOdds(matches, dateStr, env, preferred) {
   for (const m of matches) {
     m.modelScore = m.ftScore;
@@ -1908,6 +1979,7 @@ async function attachOdds(matches, dateStr, env, preferred) {
 __name(attachOdds, "attachOdds");
 __name2(attachOdds, "attachOdds");
 __name22(attachOdds, "attachOdds");
+__name222(attachOdds, "attachOdds");
 async function scoreOddsRoute(url, env) {
   const league = url.searchParams.get("league");
   const eventId = url.searchParams.get("event");
@@ -1935,6 +2007,7 @@ async function scoreOddsRoute(url, env) {
 __name(scoreOddsRoute, "scoreOddsRoute");
 __name2(scoreOddsRoute, "scoreOddsRoute");
 __name22(scoreOddsRoute, "scoreOddsRoute");
+__name222(scoreOddsRoute, "scoreOddsRoute");
 async function oddsDiagRoute(url, env) {
   const key = env.ODDS_API_KEY;
   if (!key) return { error: "sin ODDS_API_KEY" };
@@ -1983,6 +2056,7 @@ async function oddsDiagRoute(url, env) {
 __name(oddsDiagRoute, "oddsDiagRoute");
 __name2(oddsDiagRoute, "oddsDiagRoute");
 __name22(oddsDiagRoute, "oddsDiagRoute");
+__name222(oddsDiagRoute, "oddsDiagRoute");
 function toStoredMatch(mm) {
   return {
     id: mm.id,
@@ -2023,6 +2097,7 @@ function toStoredMatch(mm) {
 __name(toStoredMatch, "toStoredMatch");
 __name2(toStoredMatch, "toStoredMatch");
 __name22(toStoredMatch, "toStoredMatch");
+__name222(toStoredMatch, "toStoredMatch");
 async function todayRoute(url, env) {
   const dateStr = url.searchParams.get("date") || todayISO();
   const date = /* @__PURE__ */ new Date(dateStr + "T12:00:00Z");
@@ -2093,7 +2168,7 @@ async function todayRoute(url, env) {
     const htProb = htMarg ? htMarg.p : 0;
     const marginalFt = bestFt ? bestFt.ft : null;
     const jointFt = bestHtFt ? bestHtFt.ft : null;
-    const isCoherent = /* @__PURE__ */ __name22((ht, ft) => {
+    const isCoherent = /* @__PURE__ */ __name222((ht, ft) => {
       if (!ht || !ft) return true;
       const hp = ht.split("-").map(Number);
       const fp = ft.split("-").map(Number);
@@ -2137,6 +2212,11 @@ async function todayRoute(url, env) {
       competition: league.code === "UCL" ? "UEFA Champions League" : league.name,
       totalGoalsPick: analysis ? analysis.goals.total.pick : null,
       totalGoalsProbability: analysis ? analysis.goals.total.probability : null,
+      totalGoalsLean: analysis ? analysis.goals.total.lean : null,
+      totalGoalsOver15: analysis ? analysis.goals.total.over["1.5"] : null,
+      totalGoalsUnder15: analysis ? analysis.goals.total.under["1.5"] : null,
+      homeGoalsOver15: analysis ? analysis.goals.home.over["1.5"] : null,
+      awayGoalsOver15: analysis ? analysis.goals.away.over["1.5"] : null,
       homeGoalsPick: analysis ? analysis.goals.home.pick : null,
       homeGoalsProbability: analysis ? analysis.goals.home.probability : null,
       awayGoalsPick: analysis ? analysis.goals.away.pick : null,
@@ -2176,6 +2256,7 @@ async function todayRoute(url, env) {
 __name(todayRoute, "todayRoute");
 __name2(todayRoute, "todayRoute");
 __name22(todayRoute, "todayRoute");
+__name222(todayRoute, "todayRoute");
 async function predictRoute(url, env) {
   const id = url.searchParams.get("fixture");
   if (!id) return { error: "missing_fixture", message: "Usa ?fixture=<id>" };
@@ -2232,6 +2313,7 @@ async function predictRoute(url, env) {
 __name(predictRoute, "predictRoute");
 __name2(predictRoute, "predictRoute");
 __name22(predictRoute, "predictRoute");
+__name222(predictRoute, "predictRoute");
 function sinDatosInfo(a) {
   return {
     sinDatos: true,
@@ -2246,6 +2328,7 @@ function sinDatosInfo(a) {
 __name(sinDatosInfo, "sinDatosInfo");
 __name2(sinDatosInfo, "sinDatosInfo");
 __name22(sinDatosInfo, "sinDatosInfo");
+__name222(sinDatosInfo, "sinDatosInfo");
 function predictBody(rows, home, away, matchDate, code) {
   if (!rows.length) return Object.assign({ error: "no_csv_data" }, sinDatosInfo(null));
   const a = analyse(rows, home, away, matchDate, code);
@@ -2255,6 +2338,7 @@ function predictBody(rows, home, away, matchDate, code) {
 __name(predictBody, "predictBody");
 __name2(predictBody, "predictBody");
 __name22(predictBody, "predictBody");
+__name222(predictBody, "predictBody");
 async function diagRoute(url, env) {
   const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const counterKey = KV_COUNTER + day;
@@ -2301,6 +2385,7 @@ async function diagRoute(url, env) {
 __name(diagRoute, "diagRoute");
 __name2(diagRoute, "diagRoute");
 __name22(diagRoute, "diagRoute");
+__name222(diagRoute, "diagRoute");
 async function scoreRoute(url, env) {
   const dateStr = url.searchParams.get("date") || todayISO();
   const stored = await kvGet(env, KV_PRED + dateStr, "json");
@@ -2385,7 +2470,7 @@ async function scoreRoute(url, env) {
       }
     });
   }
-  const pct = /* @__PURE__ */ __name22((n) => settled ? +(n * 100 / settled).toFixed(1) : 0, "pct");
+  const pct = /* @__PURE__ */ __name222((n) => settled ? +(n * 100 / settled).toFixed(1) : 0, "pct");
   return {
     service: "MARCADOR ELITE",
     version: VERSION,
@@ -2420,6 +2505,7 @@ async function scoreRoute(url, env) {
 __name(scoreRoute, "scoreRoute");
 __name2(scoreRoute, "scoreRoute");
 __name22(scoreRoute, "scoreRoute");
+__name222(scoreRoute, "scoreRoute");
 async function historyRoute(url, env) {
   const list = await env.MARCADOR_KV.list({ prefix: KV_PRED, limit: 1e3 });
   const names = (list.keys || []).map((k) => k.name).sort();
@@ -2444,12 +2530,13 @@ async function historyRoute(url, env) {
     hitBoth += day.hitBoth || 0;
     byDay.push({ date: dateStr, total: day.total, settled: day.settled, hitFt: day.hitFt, hitHt: day.hitHt, hitBoth: day.hitBoth, pctFt: day.pctFt, pctHt: day.pctHt, pctBoth: day.pctBoth });
   }
-  const pct = /* @__PURE__ */ __name22((n) => settled ? +(n * 100 / settled).toFixed(1) : 0, "pct");
+  const pct = /* @__PURE__ */ __name222((n) => settled ? +(n * 100 / settled).toFixed(1) : 0, "pct");
   return { service: "MARCADOR ELITE", version: VERSION, days: byDay.length, totals: { total, settled, hitFt, hitHt, hitBoth, pctFt: pct(hitFt), pctHt: pct(hitHt), pctBoth: pct(hitBoth) }, byDay };
 }
 __name(historyRoute, "historyRoute");
 __name2(historyRoute, "historyRoute");
 __name22(historyRoute, "historyRoute");
+__name222(historyRoute, "historyRoute");
 async function calibrationRoute(url, env) {
   const list = await env.MARCADOR_KV.list({ prefix: KV_PRED, limit: 1e3 });
   const names = (list.keys || []).map((k) => k.name).sort();
@@ -2497,6 +2584,7 @@ async function calibrationRoute(url, env) {
 __name(calibrationRoute, "calibrationRoute");
 __name2(calibrationRoute, "calibrationRoute");
 __name22(calibrationRoute, "calibrationRoute");
+__name222(calibrationRoute, "calibrationRoute");
 async function compareRoute(url, env) {
   const n = Math.max(1, Math.min(50, Number(url.searchParams.get("n")) || 5));
   const list = await env.MARCADOR_KV.list({ prefix: KV_PRED, limit: 1e3 });
@@ -2511,7 +2599,7 @@ async function compareRoute(url, env) {
     if (!settled.length) continue;
     const byConf = settled.slice().sort((a, b) => (b.confidence || 0) - (a.confidence || 0)).slice(0, n);
     const byJoint = settled.slice().sort((a, b) => (b.jointProbability || 0) - (a.jointProbability || 0)).slice(0, n);
-    const count = /* @__PURE__ */ __name22((arr) => ({ picks: arr.length, htPicks: arr.filter((r) => r.okHt !== null).length, bothPicks: arr.filter((r) => r.okBoth !== null).length, hitFt: arr.filter((r) => r.okFt === true).length, hitHt: arr.filter((r) => r.okHt === true).length, hitBoth: arr.filter((r) => r.okBoth === true).length }), "count");
+    const count = /* @__PURE__ */ __name222((arr) => ({ picks: arr.length, htPicks: arr.filter((r) => r.okHt !== null).length, bothPicks: arr.filter((r) => r.okBoth !== null).length, hitFt: arr.filter((r) => r.okFt === true).length, hitHt: arr.filter((r) => r.okHt === true).length, hitBoth: arr.filter((r) => r.okBoth === true).length }), "count");
     const c = count(byConf), j = count(byJoint);
     for (const k of ["picks", "htPicks", "bothPicks", "hitFt", "hitHt", "hitBoth"]) {
       acc.conf[k] += c[k];
@@ -2519,7 +2607,7 @@ async function compareRoute(url, env) {
     }
     byDay.push({ date: dateStr, settled: settled.length, confidence: c, jointProbability: j });
   }
-  const pct = /* @__PURE__ */ __name22((h, p) => p ? +(h * 100 / p).toFixed(1) : 0, "pct");
+  const pct = /* @__PURE__ */ __name222((h, p) => p ? +(h * 100 / p).toFixed(1) : 0, "pct");
   return {
     service: "MARCADOR ELITE",
     version: VERSION,
@@ -2533,6 +2621,7 @@ async function compareRoute(url, env) {
 __name(compareRoute, "compareRoute");
 __name2(compareRoute, "compareRoute");
 __name22(compareRoute, "compareRoute");
+__name222(compareRoute, "compareRoute");
 async function sourceCompareRoute(url, env) {
   const list = await env.MARCADOR_KV.list({ prefix: KV_PRED, limit: 1e3 });
   const names = (list.keys || []).map((k) => k.name).sort();
@@ -2565,7 +2654,7 @@ async function sourceCompareRoute(url, env) {
       }
     }
   }
-  const pct = /* @__PURE__ */ __name22((a) => a.n ? Number((a.hit * 100 / a.n).toFixed(1)) : null, "pct");
+  const pct = /* @__PURE__ */ __name222((a) => a.n ? Number((a.hit * 100 / a.n).toFixed(1)) : null, "pct");
   return {
     service: "MARCADOR ELITE",
     version: VERSION,
@@ -2578,6 +2667,7 @@ async function sourceCompareRoute(url, env) {
 __name(sourceCompareRoute, "sourceCompareRoute");
 __name2(sourceCompareRoute, "sourceCompareRoute");
 __name22(sourceCompareRoute, "sourceCompareRoute");
+__name222(sourceCompareRoute, "sourceCompareRoute");
 var UCL_API_ID = 2;
 var UCL_DEFAULT_DOMESTIC = ["E0", "SP1", "D1", "I1", "F1", "P1", "N1"];
 var UCL_LEAGUE_FACTOR = { E0: 1, SP1: 1, D1: 0.98, I1: 0.97, F1: 0.93, P1: 0.9, N1: 0.88 };
@@ -2595,24 +2685,28 @@ function csvList(v, def) {
 __name(csvList, "csvList");
 __name2(csvList, "csvList");
 __name22(csvList, "csvList");
+__name222(csvList, "csvList");
 function uclFilterCodes(env) {
   return csvList(env.UCL_FILTER_LEAGUES, ["E0", "D1", "SP1"]);
 }
 __name(uclFilterCodes, "uclFilterCodes");
 __name2(uclFilterCodes, "uclFilterCodes");
 __name22(uclFilterCodes, "uclFilterCodes");
+__name222(uclFilterCodes, "uclFilterCodes");
 function uclFilterMode(env) {
   return String(env.UCL_FILTER_MODE || "any").toLowerCase() === "both" ? "both" : "any";
 }
 __name(uclFilterMode, "uclFilterMode");
 __name2(uclFilterMode, "uclFilterMode");
 __name22(uclFilterMode, "uclFilterMode");
+__name222(uclFilterMode, "uclFilterMode");
 function uclDomesticCodes(env) {
   return csvList(env.UCL_DOMESTIC_LEAGUES, UCL_DEFAULT_DOMESTIC);
 }
 __name(uclDomesticCodes, "uclDomesticCodes");
 __name2(uclDomesticCodes, "uclDomesticCodes");
 __name22(uclDomesticCodes, "uclDomesticCodes");
+__name222(uclDomesticCodes, "uclDomesticCodes");
 function uclFactor(code, env) {
   if (!code) return UCL_DEFAULT_FACTOR;
   for (const part of String(env.UCL_LEAGUE_FACTORS || "").split(",")) {
@@ -2624,6 +2718,7 @@ function uclFactor(code, env) {
 __name(uclFactor, "uclFactor");
 __name2(uclFactor, "uclFactor");
 __name22(uclFactor, "uclFactor");
+__name222(uclFactor, "uclFactor");
 function uclSeason(date) {
   const y = date.getUTCFullYear();
   return date.getUTCMonth() + 1 >= 7 ? y : y - 1;
@@ -2631,6 +2726,7 @@ function uclSeason(date) {
 __name(uclSeason, "uclSeason");
 __name2(uclSeason, "uclSeason");
 __name22(uclSeason, "uclSeason");
+__name222(uclSeason, "uclSeason");
 function uclRowsFromFixtures(resp) {
   const rows = [];
   for (const f of resp || []) {
@@ -2656,6 +2752,7 @@ function uclRowsFromFixtures(resp) {
 __name(uclRowsFromFixtures, "uclRowsFromFixtures");
 __name2(uclRowsFromFixtures, "uclRowsFromFixtures");
 __name22(uclRowsFromFixtures, "uclRowsFromFixtures");
+__name222(uclRowsFromFixtures, "uclRowsFromFixtures");
 async function loadUclRows(date, env) {
   try {
     const resp = await apiGet("/fixtures?league=" + UCL_API_ID + "&season=" + uclSeason(date) + "&status=FT-AET-PEN", env);
@@ -2667,6 +2764,7 @@ async function loadUclRows(date, env) {
 __name(loadUclRows, "loadUclRows");
 __name2(loadUclRows, "loadUclRows");
 __name22(loadUclRows, "loadUclRows");
+__name222(loadUclRows, "loadUclRows");
 async function loadUclDayRows(date, dateStr, env) {
   try {
     const resp = await apiGet("/fixtures?league=" + UCL_API_ID + "&season=" + uclSeason(date) + "&date=" + dateStr, env, 3600);
@@ -2678,6 +2776,7 @@ async function loadUclDayRows(date, dateStr, env) {
 __name(loadUclDayRows, "loadUclDayRows");
 __name2(loadUclDayRows, "loadUclDayRows");
 __name22(loadUclDayRows, "loadUclDayRows");
+__name222(loadUclDayRows, "loadUclDayRows");
 async function rowsForScoring(leagueCode, date, dateStr, env) {
   if (leagueCode === "UCL") return loadUclDayRows(date, dateStr, env);
   return loadLeague(leagueCode === "FA" || leagueCode === "EFLC" ? "E0" : leagueCode, date, env);
@@ -2685,6 +2784,7 @@ async function rowsForScoring(leagueCode, date, dateStr, env) {
 __name(rowsForScoring, "rowsForScoring");
 __name2(rowsForScoring, "rowsForScoring");
 __name22(rowsForScoring, "rowsForScoring");
+__name222(rowsForScoring, "rowsForScoring");
 function makeUclContext(env, date, dateStr) {
   const ctx = { dateStr, leagueRows: /* @__PURE__ */ new Map(), clP: null, sets: /* @__PURE__ */ new WeakMap(), domCache: /* @__PURE__ */ new Map() };
   ctx.rows = async (code) => {
@@ -2735,6 +2835,7 @@ function makeUclContext(env, date, dateStr) {
 __name(makeUclContext, "makeUclContext");
 __name2(makeUclContext, "makeUclContext");
 __name22(makeUclContext, "makeUclContext");
+__name222(makeUclContext, "makeUclContext");
 function uclUnknown(env) {
   const f = uclFactor(null, env);
   return { att: f, def: 1 / f, n: 0, code: null, factor: f, source: "unknown" };
@@ -2742,6 +2843,7 @@ function uclUnknown(env) {
 __name(uclUnknown, "uclUnknown");
 __name2(uclUnknown, "uclUnknown");
 __name22(uclUnknown, "uclUnknown");
+__name222(uclUnknown, "uclUnknown");
 function uclDomestic(rows, name, dateStr, code, env) {
   const f = uclFactor(code, env);
   const avg = leagueAverage(rows, dateStr);
@@ -2760,6 +2862,7 @@ function uclDomestic(rows, name, dateStr, code, env) {
 __name(uclDomestic, "uclDomestic");
 __name2(uclDomestic, "uclDomestic");
 __name22(uclDomestic, "uclDomestic");
+__name222(uclDomestic, "uclDomestic");
 async function uclAnalysis(f, ctx, env, opts) {
   const home = resolveTeam(f.teams && f.teams.home && f.teams.home.name || "");
   const away = resolveTeam(f.teams && f.teams.away && f.teams.away.name || "");
@@ -2788,9 +2891,9 @@ async function uclAnalysis(f, ctx, env, opts) {
     home: wAvg * (N ? sh / N : UCL_AVG_HOME) + (1 - wAvg) * UCL_AVG_HOME,
     away: wAvg * (N ? sa / N : UCL_AVG_AWAY) + (1 - wAvg) * UCL_AVG_AWAY
   };
-  const lamDom = /* @__PURE__ */ __name22((hd2, ad2) => ({ home: avg.home * hd2.att * ad2.def, away: avg.away * ad2.att * hd2.def }), "lamDom");
-  const clampL = /* @__PURE__ */ __name22((v) => Math.max(0.15, Math.min(4.5, v)), "clampL");
-  const clampF = /* @__PURE__ */ __name22((v, lo, hi) => Math.max(lo, Math.min(hi, v)), "clampF");
+  const lamDom = /* @__PURE__ */ __name222((hd2, ad2) => ({ home: avg.home * hd2.att * ad2.def, away: avg.away * ad2.att * hd2.def }), "lamDom");
+  const clampL = /* @__PURE__ */ __name222((v) => Math.max(0.15, Math.min(4.5, v)), "clampL");
+  const clampF = /* @__PURE__ */ __name222((v, lo, hi) => Math.max(lo, Math.min(hi, v)), "clampF");
   let obs = 0, exp = 0;
   for (const r of pool) {
     const l = lamDom(domMap.get(norm(r.home)), domMap.get(norm(r.away)));
@@ -2799,7 +2902,7 @@ async function uclAnalysis(f, ctx, env, opts) {
   }
   const lamBar = N ? exp / N : 0;
   const cal = N ? clampF((obs + UCL_GLOBAL_K * lamBar) / (exp + UCL_GLOBAL_K * lamBar), 0.8, 1.25) : 1;
-  const teamFactors = /* @__PURE__ */ __name22((name) => {
+  const teamFactors = /* @__PURE__ */ __name222((name) => {
     const key = norm(name);
     let n = 0, Of = 0, Ef = 0, Oa = 0, Ea = 0;
     for (const r of pool) {
@@ -2835,8 +2938,8 @@ async function uclAnalysis(f, ctx, env, opts) {
   const la = clampL(cal * avg.away * ad.att * af.att * hd.def * hf.def);
   const base = { home: clampL(avg.home * hd.att * ad.def), away: clampL(avg.away * ad.att * hd.def) };
   const rho = rhoFor("UCL", pool, avg.home, avg.away, dateStr);
-  const r2 = /* @__PURE__ */ __name22((v) => Number(Number(v).toFixed(2)), "r2");
-  const side = /* @__PURE__ */ __name22((d, t) => ({
+  const r2 = /* @__PURE__ */ __name222((v) => Number(Number(v).toFixed(2)), "r2");
+  const side = /* @__PURE__ */ __name222((d, t) => ({
     league: d.code,
     factor: d.factor,
     domesticPlayed: d.n,
@@ -2876,9 +2979,10 @@ async function uclAnalysis(f, ctx, env, opts) {
 __name(uclAnalysis, "uclAnalysis");
 __name2(uclAnalysis, "uclAnalysis");
 __name22(uclAnalysis, "uclAnalysis");
+__name222(uclAnalysis, "uclAnalysis");
 function pushUclLines(lines, a) {
   const s = a.inputs.uclSummary;
-  const one = /* @__PURE__ */ __name22((label, x) => label + " (" + (x.league || "liga no encontrada") + "): ataque " + x.attack + "x y defensa " + x.defence + "x respecto a la media de su liga (ya con factor de nivel " + x.factor + ")" + (x.uclPlayed ? "; en Champions lleva " + x.uclPlayed + " partidos, marca " + x.uclGoalsFor + " y encaja " + x.uclGoalsAgainst + " por partido (ajuste x" + x.uclAttackAdj + " ataque, x" + x.uclDefenceAdj + " defensa)." : "; aun sin partidos de Champions esta temporada."), "one");
+  const one = /* @__PURE__ */ __name222((label, x) => label + " (" + (x.league || "liga no encontrada") + "): ataque " + x.attack + "x y defensa " + x.defence + "x respecto a la media de su liga (ya con factor de nivel " + x.factor + ")" + (x.uclPlayed ? "; en Champions lleva " + x.uclPlayed + " partidos, marca " + x.uclGoalsFor + " y encaja " + x.uclGoalsAgainst + " por partido (ajuste x" + x.uclAttackAdj + " ataque, x" + x.uclDefenceAdj + " defensa)." : "; aun sin partidos de Champions esta temporada."), "one");
   lines.push(one("Local", s.home));
   lines.push(one("Visitante", s.away));
   lines.push("Media de la Champions: " + s.avgHome + " goles del local y " + s.avgAway + " del visitante (" + s.uclMatchesUsed + " partidos usados; calibracion x" + s.calibration + "). Fuente del ajuste: " + a.lambdaSource + ".");
@@ -2886,6 +2990,7 @@ function pushUclLines(lines, a) {
 __name(pushUclLines, "pushUclLines");
 __name2(pushUclLines, "pushUclLines");
 __name22(pushUclLines, "pushUclLines");
+__name222(pushUclLines, "pushUclLines");
 var worker_default = {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(todayRoute(new URL("https://local/api/today"), env));
@@ -2976,6 +3081,7 @@ function __sleep(ms) {
   });
 }
 __name(__sleep, "__sleep");
+__name2(__sleep, "__sleep");
 async function __lockAcquire(env, key, ttl) {
   if (!env.MARCADOR_KV) return true;
   var now = Date.now();
@@ -2985,6 +3091,7 @@ async function __lockAcquire(env, key, ttl) {
   return true;
 }
 __name(__lockAcquire, "__lockAcquire");
+__name2(__lockAcquire, "__lockAcquire");
 async function __lockRelease(env, key) {
   if (!env.MARCADOR_KV) return;
   try {
@@ -2993,7 +3100,8 @@ async function __lockRelease(env, key) {
   }
 }
 __name(__lockRelease, "__lockRelease");
-apiGet = /* @__PURE__ */ __name(async function(path, env, ttl) {
+__name2(__lockRelease, "__lockRelease");
+apiGet = /* @__PURE__ */ __name2(async function(path, env, ttl) {
   if (ttl === void 0) ttl = FIXTURE_TTL;
   var cacheKey = KV_API + path;
   var staleKey = __KV_STALE + path;
@@ -3052,43 +3160,33 @@ apiGet = /* @__PURE__ */ __name(async function(path, env, ttl) {
     await __lockRelease(env, lockKey);
   }
 }, "apiGet");
-export {
-  worker_default2 as default
-};
-
-/* ===== v6.4.2 — sin doble suavizado y sin 1-1 injustificado ===== */
 var __origBestLambdas = bestLambdas;
-bestLambdas = function (rows, homeTeam, awayTeam, beforeDate) {
+bestLambdas = /* @__PURE__ */ __name(function(rows, homeTeam, awayTeam, beforeDate) {
   var r = __origBestLambdas(rows, homeTeam, awayTeam, beforeDate);
   if (!r || !r.adjusted || !r.base) return r;
   var nEv = Math.min(
-    (r.inputs && r.inputs.homeAllPlayed) || 0,
-    (r.inputs && r.inputs.awayAllPlayed) || 0,
+    r.inputs && r.inputs.homeAllPlayed || 0,
+    r.inputs && r.inputs.awayAllPlayed || 0,
     FORM_MATCHES
   );
-  // Antes: w = nEv/(nEv+SHRINK_TEAM_K) -> con 20 partidos el 77% iba al base,
-  // que ya venia suavizado por pickValue. Ese era el doble suavizado.
-  // Ahora el ajuste Poisson manda en cuanto hay muestra.
   var wBase = SHRINK_TEAM_K / (nEv + SHRINK_TEAM_K);
   r.home = Math.max(0.15, Math.min(4.5, wBase * r.base.home + (1 - wBase) * r.adjusted.home));
   r.away = Math.max(0.15, Math.min(4.5, wBase * r.base.away + (1 - wBase) * r.adjusted.away));
   r.source = "adjusted_primary";
   if (r.inputs) r.inputs.blendWeight = Number(wBase.toFixed(3));
   return r;
-};
-
+}, "bestLambdas");
 var __origTopScores = topScores;
-topScores = function (m, n) {
+topScores = /* @__PURE__ */ __name(function(m, n) {
   var list = __origTopScores(m, n);
   if (!list || !list.length) return list;
   var o = outcomeProbs(m);
   var top = list[0];
   var p = String(top.ft).split("-").map(Number);
-  if (p.length !== 2 || p[0] !== p[1]) return list;      // no es un empate
+  if (p.length !== 2 || p[0] !== p[1]) return list;
   var favHome = o.home >= o.away;
   var fav = favHome ? o.home : o.away;
-  if (o.draw >= fav) return list;                        // el empate SI esta justificado
-  // El empate no es el resultado mas probable: se elige el mejor marcador del favorito.
+  if (o.draw >= fav) return list;
   var cands = [];
   for (var i = 0; i <= MAX_GOALS; i++) {
     for (var j = 0; j <= MAX_GOALS; j++) {
@@ -3096,11 +3194,151 @@ topScores = function (m, n) {
     }
   }
   if (!cands.length) return list;
-  cands.sort(function (a, b) { return b.p - a.p; });
+  cands.sort(function(a, b) {
+    return b.p - a.p;
+  });
   var out = [cands[0]];
   for (var k = 0; k < list.length && out.length < n; k++) {
     if (list[k].ft !== cands[0].ft) out.push(list[k]);
   }
   return out.slice(0, n);
+}, "topScores");
+export {
+  worker_default2 as default
+};
+
+/* ===== v6.4.3 — resolucion generica para TODAS las ligas ===== */
+ALIASES["hamburger sv"] = "Hamburg";
+ALIASES["hamburger sportverein"] = "Hamburg";
+ALIASES["fc schalke 04"] = "Schalke 04";
+ALIASES["schalke 04"] = "Schalke 04";
+
+// Ligas inferiores conocidas de football-data.
+LOWER_LEAGUE.D1 = "D2";
+LOWER_LEAGUE.SP1 = "SP2";
+LOWER_LEAGUE.I1 = "I2";
+LOWER_LEAGUE.F1 = "F2";
+LOWER_LEAGUE.SC0 = "SC1";
+
+// Cualquier otra liga: se deriva la inferior del propio codigo (X1 -> X2).
+var __origWithLowerLeague = withLowerLeague;
+withLowerLeague = async function (league, date, env, rows, home, away) {
+  var lower = LOWER_LEAGUE[league.code];
+  if (!lower) {
+    var m = /^([A-Z]+)([0-9])$/.exec(league.code);
+    if (m) lower = m[1] + (Number(m[2]) + 1);
+  }
+  if (!lower) return rows;
+  if (countTeam(rows, home) >= MIN_VENUE_MATCHES && countTeam(rows, away) >= MIN_VENUE_MATCHES) return rows;
+  try {
+    var prev = new Date(date.getTime() - 365 * 864e5);
+    var extra = await loadLeague(lower, prev, env);
+    for (var i = 0; i < extra.length; i++) extra[i].lower = true;
+    return rows.concat(extra);
+  } catch (e) {
+    return rows;
+  }
+};
+
+// Palabras de tipo de club y dorsales: no distinguen a un equipo de otro.
+var __CLUB_NOISE = ["fc", "cf", "ac", "sc", "sv", "vfb", "vfl", "tsv", "fsv", "as", "ss", "us", "cd", "ud", "rc", "rcd", "club", "de", "calcio", "bk", "if", "ff", "the"];
+
+function __compact(s) {
+  var parts = norm(s).replace(/[^a-z0-9 ]/g, " ").split(" ").filter(Boolean);
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var p = parts[i];
+    if (/^[0-9]+$/.test(p)) continue;
+    if (__CLUB_NOISE.indexOf(p) !== -1) continue;
+    out.push(p);
+  }
+  return (out.length ? out : parts).join("");
+}
+
+function __lev(a, b) {
+  if (a === b) return 0;
+  var m = a.length, n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  var prev = [], cur = [], i, j;
+  for (j = 0; j <= n; j++) prev[j] = j;
+  for (i = 1; i <= m; i++) {
+    cur[0] = i;
+    for (j = 1; j <= n; j++) {
+      var cost = a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (j = 0; j <= n; j++) prev[j] = cur[j];
+  }
+  return prev[n];
+}
+
+// teamKey: exacto -> palabra -> prefijo -> compacta + distancia de edicion.
+var __origTeamKey = teamKey;
+teamKey = function (rows, name) {
+  var key = norm(name);
+  var names = new Set();
+  var exact = false;
+  for (var i = 0; i < rows.length; i++) {
+    var h = norm(rows[i].home), a = norm(rows[i].away);
+    names.add(h);
+    names.add(a);
+    if (h === key || a === key) exact = true;
+  }
+  if (exact) return key;
+
+  var tokens = key.split(" ").filter(function (t) { return t.length >= 4; });
+  if (!tokens.length) return key;
+
+  var cands = [];
+  names.forEach(function (n) {
+    var parts = n.split(" ");
+    if (tokens.some(function (t) { return parts.indexOf(t) !== -1; })) cands.push(n);
+  });
+  if (cands.length === 1) return cands[0];
+  if (cands.length > 1) return key;
+
+  var pre = [];
+  names.forEach(function (n) {
+    var parts = n.split(" ");
+    var hit = tokens.some(function (t) {
+      if (t.length < 5) return false;
+      return parts.some(function (p) {
+        return p.length >= 5 && (p.indexOf(t) === 0 || t.indexOf(p) === 0);
+      });
+    });
+    if (hit) pre.push(n);
+  });
+  if (pre.length === 1) return pre[0];
+  if (pre.length > 1) return key;
+
+  var target = __compact(key);
+  if (target.length < 5) return key;
+  var best = null, bestD = 99, tie = false;
+  names.forEach(function (n) {
+    var d = __lev(target, __compact(n));
+    if (d < bestD) { bestD = d; best = n; tie = false; }
+    else if (d === bestD) tie = true;
+  });
+  var limit = target.length >= 10 ? 3 : 2;
+  return best && !tie && bestD <= limit ? best : key;
+};
+
+/* ===== v6.4.4 — solo ligas de pronostico ===== */
+// La derivacion de division inferior queda limitada a las ligas habilitadas.
+withLowerLeague = async function (league, date, env, rows, home, away) {
+  var enabled = enabledLeagueCodes(env);
+  if (enabled.indexOf(league.code) === -1) return rows;
+  var lower = LOWER_LEAGUE[league.code];
+  if (!lower) return rows;
+  if (countTeam(rows, home) >= MIN_VENUE_MATCHES && countTeam(rows, away) >= MIN_VENUE_MATCHES) return rows;
+  try {
+    var prev = new Date(date.getTime() - 365 * 864e5);
+    var extra = await loadLeague(lower, prev, env);
+    for (var i = 0; i < extra.length; i++) extra[i].lower = true;
+    return rows.concat(extra);
+  } catch (e) {
+    return rows;
+  }
 };
 //# sourceMappingURL=worker.js.map

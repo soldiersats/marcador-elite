@@ -7,6 +7,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
@@ -21,11 +23,8 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -35,6 +34,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.Dns;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 /**
  * Marcador Elite - pantalla unica.
@@ -42,7 +48,7 @@ import java.util.concurrent.Executors;
  *  - Sin boton "Cargar": los partidos se piden solos al abrir la app.
  *  - "Resultados", "Actualizar" y el tema viven en un menu lateral.
  *  - Partidos agrupados por competicion, con los equipos a la izquierda
- *    y una tabla HT / FT a la derecha.
+ *    y el pronostico a la derecha (tarjetas compactas).
  *  - La tarjeta muestra UN solo marcador por mercado. Al tocar el partido
  *    se abre el analisis con las tres alternativas mas probables.
  *
@@ -86,6 +92,26 @@ public class MainActivity extends Activity {
     /** 4 hilos: 16 partidos son 32 escudos y no conviene abrir 32 hilos. */
     private final ExecutorService logoPool = Executors.newFixedThreadPool(4);
 
+    /**
+     * Cliente HTTP unico para todo el Worker.
+     *
+     * Fuerza IPv4: algunos operadores anuncian IPv6 sin rutas validas y
+     * HttpURLConnection no cae a IPv4, de ahi los "Connection reset" al
+     * cargar /api/today. OkHttp si permite elegir la familia de direcciones.
+     */
+    private final OkHttpClient http = new OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .dns(hostname -> {
+            List<InetAddress> all = Dns.SYSTEM.lookup(hostname);
+            List<InetAddress> v4 = new ArrayList<>();
+            for (InetAddress a : all) {
+                if (a instanceof Inet4Address) v4.add(a);
+            }
+            return v4.isEmpty() ? all : v4;
+        })
+        .build();
+
     /* ---------------------------------------------------------------- ciclo */
 
     @Override
@@ -114,6 +140,14 @@ public class MainActivity extends Activity {
             screen = "today";
             render();
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        logoPool.shutdownNow();
+        http.dispatcher().executorService().shutdown();
+        http.connectionPool().evictAll();
     }
 
     private String todayIso() {
@@ -175,6 +209,8 @@ public class MainActivity extends Activity {
         column.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1f));
         root.addView(column);
 
+        // El drawer se recrea oculto: el estado anterior ya no aplica.
+        drawerOpen = false;
         buildDrawer();
         setContentView(root);
     }
@@ -292,52 +328,68 @@ public class MainActivity extends Activity {
             }
         }
     }
-
     /* ---------------------------------------------------------------- red */
 
     private interface JsonCallback {
-        void onResult(JSONObject json, String error);
+        void onResult(JSONObject json, Exception error);
     }
 
     private void getJson(String path, JsonCallback cb) {
         new Thread(() -> {
             JSONObject json = null;
-            String err = null;
+            Exception err = null;
             try {
                 json = new JSONObject(httpGet(baseUrl + path));
             } catch (Exception e) {
-                err = e.getClass().getSimpleName() + ": " + e.getMessage();
+                err = e;
             }
             final JSONObject j = json;
-            final String er = err;
+            final Exception er = err;
             runOnUiThread(() -> cb.onResult(j, er));
         }).start();
     }
 
-    private String httpGet(String url) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-        conn.setRequestMethod("GET");
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(25000);
-        conn.setRequestProperty("Accept", "application/json");
+    /** Error HTTP con su codigo y, si el Worker lo envia, los segundos de espera. */
+    private static class HttpError extends Exception {
+        final int code;
+        final int retryAfter;
+        final String body;
 
-        int code = conn.getResponseCode();
-        InputStream in = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
-        String text = readAll(in);
-        conn.disconnect();
-
-        if (code < 200 || code >= 300) throw new Exception("HTTP " + code + " " + text);
-        return text;
+        HttpError(int code, int retryAfter, String body) {
+            super("HTTP " + code);
+            this.code = code;
+            this.retryAfter = retryAfter;
+            this.body = body;
+        }
     }
 
-    private String readAll(InputStream in) throws Exception {
-        if (in == null) return "";
-        BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
-        StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = r.readLine()) != null) sb.append(line).append('\n');
-        r.close();
-        return sb.toString();
+    private String httpGet(String url) throws Exception {
+        Request req = new Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "MarcadorElite/1.0")
+            .build();
+
+        try (Response res = http.newCall(req).execute()) {
+            ResponseBody rb = res.body();
+            String text = rb == null ? "" : rb.string();
+            if (!res.isSuccessful()) {
+                throw new HttpError(res.code(), retryAfterOf(text), text);
+            }
+            return text;
+        }
+    }
+
+    /** Lee retryAfter del JSON del Worker. Si no viene, un 429 espera 60 s. */
+    private int retryAfterOf(String body) {
+        try {
+            JSONObject j = new JSONObject(body);
+            int s = j.optInt("retryAfter", 0);
+            if (s > 0) return s;
+        } catch (Exception ignored) {
+            // Cuerpo no JSON: se aplica el valor por defecto.
+        }
+        return 60;
     }
 
     /* ---------------------------------------------------------------- hoy */
@@ -365,7 +417,7 @@ public class MainActivity extends Activity {
         String date = r.optString("date", "-");
         int n = r.optInt("matchesSelected", 0);
         String from = r.optString("servedFrom", "-");
-        headerSub.setText(date + "  ·  " + n + " partidos  ·  " + from);
+        headerSub.setText(date + "  |  " + n + " partidos  |  " + from);
 
         JSONArray matches = r.optJSONArray("matches");
         if (matches == null || matches.length() == 0) {
@@ -392,7 +444,7 @@ public class MainActivity extends Activity {
             body.addView(leagueGroup(list));
         }
 
-        TextView foot = tv("Version " + version + "  ·  " + from, 11, colSub(), false);
+        TextView foot = tv("Version " + version + "  |  " + from, 11, colSub(), false);
         foot.setPadding(dp(4), dp(8), 0, 0);
         body.addView(foot);
     }
@@ -443,7 +495,7 @@ public class MainActivity extends Activity {
     /**
      * Tabla compacta: equipos a la izquierda, columnas HT y FT a la derecha.
      *
-     *           15:00 · 12.6%      HT    FT
+     *           15:00 | 12.6%      HT    FT
      *  [esc] Toulouse                0     1
      *  [esc] PSG                     0     2
      */
@@ -460,11 +512,18 @@ public class MainActivity extends Activity {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
 
+        JSONObject bo = m.optJSONObject("bookOdds");
+
         String time = localTime(str(m, "kickoff", ""));
-        // v6.4.0: sin marcador (el Worker manda ftScore null y sinDatos=true) -> "Sin datos", nunca un 1-1 inventado.
-        boolean sinDatos = m.optBoolean("sinDatos", false) || "-".equals(ftScore);
-        String metaTxt = sinDatos ? "Sin datos" : fmtPct(m.optDouble("ftProbability", 0));
-        TextView meta = tv(time + "  ·  " + metaTxt, 10, colSub(), false);
+        String metaText = time + "  |  " + fmtPct(m.optDouble("ftProbability", 0))
+            + "  |  justa " + fmtOdd(m.optJSONObject("fairOdds"), "ft");
+        if (bo != null) {
+            String bookFt = fmtOdd(bo, "ft");
+            if (!"-".equals(bookFt)) {
+                metaText += "  |  " + str(bo, "bookTitle", "Casa") + " " + bookFt;
+            }
+        }
+        TextView meta = tv(metaText, 10, colSub(), false);
         head.addView(meta, new LinearLayout.LayoutParams(0, WRAP, 1f));
         head.addView(colLabel("HT", colHt()));
         head.addView(colLabel("FT", colAccent()));
@@ -472,6 +531,34 @@ public class MainActivity extends Activity {
 
         col.addView(teamScoreRow(m, "home", "homeLogo", htScore, ftScore, 0));
         col.addView(teamScoreRow(m, "away", "awayLogo", htScore, ftScore, 1));
+
+        // Recomendacion de goles totales del partido, debajo de los equipos.
+        JSONObject lean = m.optJSONObject("totalGoalsLean");
+        if (lean != null) {
+            double p = lean.optDouble("probability", 0);
+            boolean over = "over".equals(lean.optString("side", ""));
+            String lineTxt = String.format(Locale.US, "%.1f", lean.optDouble("line", 2.5)).replace('.', ',');
+            TextView goals = tv("Total goles " + (over ? "Más" : "Menos") + " (" + lineTxt + ") · " + fmtPct(p),
+                10, colAccent(), false);
+            goals.setPadding(0, dp(4), 0, 0);
+            col.addView(goals);
+        }
+
+        // Cuotas de la casa, si el Worker las ha encontrado
+        if (bo != null) {
+            String line;
+            if (hasAny(bo, "home", "draw", "away")) {
+                line = str(bo, "bookTitle", "Casa") + "   "
+                    + fmtOdd(bo, "home") + "  |  " + fmtOdd(bo, "draw") + "  |  " + fmtOdd(bo, "away");
+            } else {
+                line = str(bo, "bookTitle", "Casa") + "   FT " + fmtOdd(bo, "ft")
+                    + "  |  HT " + fmtOdd(bo, "ht");
+            }
+            TextView odds = tv(line, 10, colSub(), false);
+            odds.setGravity(Gravity.END);
+            odds.setPadding(0, dp(4), 0, 0);
+            col.addView(odds);
+        }
 
         // Tocar el partido abre el analisis con las tres alternativas.
         col.setOnClickListener(v -> showExplanation(m));
@@ -499,6 +586,18 @@ public class MainActivity extends Activity {
 
         team.addView(logo);
         team.addView(tv(str(m, nameKey, "?"), 14, colText(), false));
+
+        // Goles del equipo: Mas/Menos (1,5) con su probabilidad.
+        double over15 = m.optDouble(nameKey + "GoalsOver15", -1);
+        if (over15 >= 0) {
+            boolean over = over15 >= 50;
+            // Formato corto por equipo: +1,5 52%  /  -1,5 65%
+            String label = (over ? "+" : "-") + "1,5 " + fmtPct(over ? over15 : 100 - over15);
+            TextView g = tv(label, 9, over ? colAccent() : colSub(), false);
+            g.setPadding(dp(6), 0, 0, 0);
+            g.setSingleLine(true);
+            team.addView(g);
+        }
 
         row.addView(team, new LinearLayout.LayoutParams(0, WRAP, 1f));
         row.addView(scoreCell(scorePart(htScore, idx), colHt(), false));
@@ -547,7 +646,10 @@ public class MainActivity extends Activity {
      */
     private void showExplanation(JSONObject m) {
         JSONObject ex = m.optJSONObject("explain");
-        if (ex == null) return;
+        if (ex == null) {
+            toast("Este partido no trae analisis.");
+            return;
+        }
 
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -555,6 +657,7 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(colCard());
         bg.setCornerRadius(dp(16));
@@ -568,6 +671,7 @@ public class MainActivity extends Activity {
 
         box.addView(marketBlock("FINAL", ex.optJSONObject("ft")));
         box.addView(marketBlock("DESCANSO", ex.optJSONObject("ht")));
+        box.addView(oddsBlock(m.optJSONObject("fairOdds"), m.optJSONObject("bookOdds")));
 
         box.addView(sectionTitle("Por que"));
 
@@ -644,6 +748,117 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** Cuota justa implicita del modelo (1 / probabilidad) y, si hay, la de la casa. */
+    private View oddsBlock(JSONObject o, JSONObject bo) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(0, dp(12), 0, dp(4));
+        if (o == null) return c;
+
+        c.addView(tv("CUOTA JUSTA", 11, colSub(), true));
+
+        // El Worker solo publica ft y ht: la fila 1/X/2 se pinta si existe.
+        if (hasAny(o, "home", "draw", "away")) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(6), 0, 0);
+            row.addView(oddCell("1", o, "home"));
+            row.addView(oddCell("X", o, "draw"));
+            row.addView(oddCell("2", o, "away"));
+            c.addView(row);
+        }
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setPadding(0, dp(6), 0, 0);
+        row2.addView(oddCell("FT", o, "ft"));
+        row2.addView(oddCell("HT", o, "ht"));
+        c.addView(row2);
+
+        if (bo != null) {
+            TextView lbl = tv(str(bo, "bookTitle", "Casa").toUpperCase(), 11, colSub(), true);
+            lbl.setPadding(0, dp(12), 0, 0);
+            c.addView(lbl);
+
+            if (hasAny(bo, "home", "draw", "away")) {
+                LinearLayout row3 = new LinearLayout(this);
+                row3.setOrientation(LinearLayout.HORIZONTAL);
+                row3.setPadding(0, dp(6), 0, 0);
+                row3.addView(oddCell("1", bo, "home"));
+                row3.addView(oddCell("X", bo, "draw"));
+                row3.addView(oddCell("2", bo, "away"));
+                c.addView(row3);
+            }
+
+            LinearLayout row4 = new LinearLayout(this);
+            row4.setOrientation(LinearLayout.HORIZONTAL);
+            row4.setPadding(0, dp(6), 0, 0);
+            row4.addView(oddCell("FT", bo, "ft"));
+            row4.addView(oddCell("HT", bo, "ht"));
+            c.addView(row4);
+
+            JSONObject ev = bo.optJSONObject("ev");
+            if (ev != null) {
+                TextView evl = tv("VALOR (EV)", 11, colSub(), true);
+                evl.setPadding(0, dp(12), 0, 0);
+                c.addView(evl);
+
+                if (hasAny(ev, "home", "draw", "away")) {
+                    LinearLayout row5 = new LinearLayout(this);
+                    row5.setOrientation(LinearLayout.HORIZONTAL);
+                    row5.setPadding(0, dp(6), 0, 0);
+                    row5.addView(evCell("1", ev, "home"));
+                    row5.addView(evCell("X", ev, "draw"));
+                    row5.addView(evCell("2", ev, "away"));
+                    c.addView(row5);
+                }
+
+                LinearLayout row6 = new LinearLayout(this);
+                row6.setOrientation(LinearLayout.HORIZONTAL);
+                row6.setPadding(0, dp(6), 0, 0);
+                row6.addView(evCell("FT", ev, "ft"));
+                row6.addView(evCell("HT", ev, "ht"));
+                c.addView(row6);
+            }
+        }
+
+        return c;
+    }
+
+    private View oddCell(String label, JSONObject o, String key) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP, 1f));
+        box.addView(tv(fmtOdd(o, key), 15, colText(), true));
+        box.addView(tv(label, 10, colSub(), false));
+        return box;
+    }
+
+    /** Valor esperado: verde si es positivo, rojo si es negativo. */
+    private View evCell(String label, JSONObject ev, String key) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP, 1f));
+
+        boolean has = ev != null && !ev.isNull(key);
+        double v = has ? ev.optDouble(key, 0) : 0;
+        String text = has ? String.format(Locale.US, "%+.1f%%", v * 100) : "-";
+        int color = has ? (v > 0 ? colOk() : colBad()) : colSub();
+
+        box.addView(tv(text, 13, color, true));
+        box.addView(tv(label, 10, colSub(), false));
+        return box;
+    }
+
+    private String fmtOdd(JSONObject o, String key) {
+        if (o == null || o.isNull(key)) return "-";
+        double v = o.optDouble(key, 0);
+        if (v <= 0) return "-";
+        return String.format(Locale.US, "%.2f", v);
+    }
+
     /** Datos crudos, plegados por defecto. */
     private View technicalBlock(JSONObject in) {
         LinearLayout c = new LinearLayout(this);
@@ -666,30 +881,30 @@ public class MainActivity extends Activity {
 
         if (league != null) {
             detail.addView(techLine("Media liga",
-                "local " + league.optDouble("avgHome", 0) + "  ·  visitante " + league.optDouble("avgAway", 0)));
+                "local " + league.optDouble("avgHome", 0) + "  |  visitante " + league.optDouble("avgAway", 0)));
         }
         if (home != null) {
             detail.addView(techLine("Local",
-                home.optInt("played", 0) + " partidos  ·  marca " + home.optDouble("attack", 0)
-                    + "  ·  encaja " + home.optDouble("defence", 0)));
+                home.optInt("played", 0) + " partidos  |  marca " + home.optDouble("attack", 0)
+                    + "  |  encaja " + home.optDouble("defence", 0)));
         }
         if (away != null) {
             detail.addView(techLine("Visitante",
-                away.optInt("played", 0) + " partidos  ·  marca " + away.optDouble("attack", 0)
-                    + "  ·  encaja " + away.optDouble("defence", 0)));
+                away.optInt("played", 0) + " partidos  |  marca " + away.optDouble("attack", 0)
+                    + "  |  encaja " + away.optDouble("defence", 0)));
         }
         if (half != null) {
             JSONObject hh = half.optJSONObject("home");
             JSONObject ha = half.optJSONObject("away");
             if (hh != null) {
                 detail.addView(techLine("Local 1T",
-                    hh.optInt("played", 0) + " partidos  ·  marca " + hh.optDouble("attack", 0)
-                        + "  ·  encaja " + hh.optDouble("defence", 0)));
+                    hh.optInt("played", 0) + " partidos  |  marca " + hh.optDouble("attack", 0)
+                        + "  |  encaja " + hh.optDouble("defence", 0)));
             }
             if (ha != null) {
                 detail.addView(techLine("Visitante 1T",
-                    ha.optInt("played", 0) + " partidos  ·  marca " + ha.optDouble("attack", 0)
-                        + "  ·  encaja " + ha.optDouble("defence", 0)));
+                    ha.optInt("played", 0) + " partidos  |  marca " + ha.optDouble("attack", 0)
+                        + "  |  encaja " + ha.optDouble("defence", 0)));
             }
         } else {
             detail.addView(techLine("Descanso", "sin datos: reparto fijo del 45%"));
@@ -762,15 +977,15 @@ public class MainActivity extends Activity {
         iv.setTag(url);
         logoPool.execute(() -> {
             Bitmap bmp = null;
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                c.setConnectTimeout(10000);
-                c.setReadTimeout(10000);
-                c.setRequestProperty("User-Agent", "Mozilla/5.0");
-                InputStream in = c.getInputStream();
-                bmp = BitmapFactory.decodeStream(in);
-                in.close();
-                c.disconnect();
+            Request req = new Request.Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0")
+                .build();
+            try (Response res = http.newCall(req).execute()) {
+                ResponseBody rb = res.body();
+                if (res.isSuccessful() && rb != null) {
+                    bmp = BitmapFactory.decodeStream(rb.byteStream());
+                }
             } catch (Exception ignored) {
                 // Sin escudo se queda el circulo de relleno.
             }
@@ -878,8 +1093,8 @@ public class MainActivity extends Activity {
         c.addView(top);
 
         String detail = d.optInt("settled", 0) + " con resultado de " + d.optInt("total", 0)
-            + "  ·  FT " + d.optInt("hitFt", 0)
-            + "  ·  HT " + d.optInt("hitHt", 0);
+            + "  |  FT " + d.optInt("hitFt", 0)
+            + "  |  HT " + d.optInt("hitHt", 0);
         c.addView(tv(detail, 12, colSub(), false));
 
         c.setOnClickListener(v -> {
@@ -921,7 +1136,7 @@ public class MainActivity extends Activity {
             return;
         }
 
-        headerSub.setText(resultsDate + "  ·  " + r.optInt("settled", 0) + " con resultado");
+        headerSub.setText(resultsDate + "  |  " + r.optInt("settled", 0) + " con resultado");
         body.addView(backRow());
 
         LinearLayout summary = card();
@@ -1050,11 +1265,17 @@ public class MainActivity extends Activity {
 
     /* ---------------------------------------------------------------- utilidades */
 
-    private void showError(String message) {
+    private void showError(Exception e) {
         body.removeAllViews();
-        headerSub.setText("Error de conexion");
-        body.addView(tv("No se pudo cargar.", 16, colText(), true));
-        TextView detail = tv(message, 12, colSub(), false);
+
+        int code = e instanceof HttpError ? ((HttpError) e).code : 0;
+        int wait = e instanceof HttpError ? ((HttpError) e).retryAfter : 0;
+        boolean limited = code == 429;
+
+        headerSub.setText(limited ? "Limite de peticiones" : "Error de conexion");
+        body.addView(tv(limited ? "Demasiadas peticiones" : "No se pudo cargar.", 16, colText(), true));
+
+        TextView detail = tv(describe(e), 12, colSub(), false);
         detail.setPadding(0, dp(6), 0, dp(16));
         body.addView(detail);
 
@@ -1062,6 +1283,68 @@ public class MainActivity extends Activity {
         retry.setPadding(dp(4), dp(8), dp(4), dp(8));
         retry.setOnClickListener(v -> reload());
         body.addView(retry);
+
+        // En un 429 el boton queda bloqueado el tiempo que pida el servidor.
+        if (limited && wait > 0) {
+            retry.setEnabled(false);
+            retry.setAlpha(0.4f);
+            retry.setText("Reintentar en " + wait + " s");
+            countdown(retry, wait);
+        }
+    }
+
+    /** Baja el contador del boton segundo a segundo y lo reactiva al llegar a cero. */
+    private void countdown(TextView retry, int seconds) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        final int[] left = { seconds };
+        Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (retry.getParent() == null) return; // la vista ya no esta en pantalla
+                left[0]--;
+                if (left[0] <= 0) {
+                    retry.setEnabled(true);
+                    retry.setAlpha(1f);
+                    retry.setText("Reintentar");
+                } else {
+                    retry.setText("Reintentar en " + left[0] + " s");
+                    h.postDelayed(this, 1000);
+                }
+            }
+        };
+        h.postDelayed(tick, 1000);
+    }
+
+    /** Mensaje legible: usa el del Worker si viene en el JSON de error. */
+    private String describe(Exception e) {
+        if (e instanceof HttpError) {
+            HttpError he = (HttpError) e;
+            try {
+                JSONObject j = new JSONObject(he.body);
+                String msg = j.optString("message", "");
+                if (!msg.isEmpty()) return msg;
+            } catch (Exception ignored) {
+                // Sin JSON: se usa el texto generico de abajo.
+            }
+            return he.code == 429
+                ? "El servidor esta limitando las consultas. Espera un minuto."
+                : "El servidor respondio " + he.code + ".";
+        }
+        String m = e.getMessage();
+        return m == null || m.isEmpty() ? e.getClass().getSimpleName() : m;
+    }
+
+    private void toast(String msg) {
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    /** True si el objeto trae al menos una de esas claves con valor utilizable. */
+    private boolean hasAny(JSONObject o, String... keys) {
+        if (o == null) return false;
+        for (String k : keys) {
+            if (!o.isNull(k) && o.optDouble(k, 0) > 0) return true;
+        }
+        return false;
     }
 
     private View sectionTitle(String s) {

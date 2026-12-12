@@ -342,7 +342,7 @@ public class MainActivity extends Activity {
         body.removeAllViews();
         if (drawerTitle != null) drawerTitle.setText(currentScreenTitle());
         if ("results".equals(screen)) {
-            headerTitle.setText("Resultados");
+            headerTitle.setText("Historial");
             if (resultsDate != null) {
                 renderScoreDetail();
             } else if (historyJson == null) {

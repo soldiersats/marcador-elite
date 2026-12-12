@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Nombre visible en el movil. Aqui SI se permiten tildes y mayusculas. -->
-    <string name="app_name">Marcador Élite</string>
+    <string name="app_name"></string>
 </resources>

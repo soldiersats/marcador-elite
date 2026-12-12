@@ -156,16 +156,16 @@ public class MainActivity extends Activity {
 
     /* ---------------------------------------------------------------- colores */
 
-    private int colBg() { return dark ? 0xFF0B0F14 : 0xFFF2F4F7; }
-    private int colCard() { return dark ? 0xFF141A21 : 0xFFFFFFFF; }
-    private int colText() { return dark ? 0xFFECEFF3 : 0xFF16181B; }
-    private int colSub() { return dark ? 0xFF8C95A1 : 0xFF5F6672; }
-    private int colAccent() { return dark ? 0xFF3DDC84 : 0xFF2F6FED; }
-    private int colOk() { return dark ? 0xFF3DDC84 : 0xFF1E8E3E; }
-    private int colBad() { return dark ? 0xFFFF8A80 : 0xFFD93025; }
-    private int colLine() { return dark ? 0xFF232B34 : 0xFFE3E7EC; }
-    private int colChip() { return dark ? 0xFF1E262F : 0xFFEDF0F4; }
-    private int colHt() { return dark ? 0xFFFFB74D : 0xFFB26A00; }
+    private int colBg() { return dark ? 0xFF0B1512 : 0xFFF6F8F7; }
+    private int colCard() { return dark ? 0xFF12201B : 0xFFFFFFFF; }
+    private int colText() { return dark ? 0xFFE6F1EC : 0xFF172B24; }
+    private int colSub() { return dark ? 0xFF91A69C : 0xFF65786F; }
+    private int colAccent() { return dark ? 0xFF3ECF8E : 0xFF159D68; }
+    private int colOk() { return dark ? 0xFF3ECF8E : 0xFF16865B; }
+    private int colBad() { return dark ? 0xFFFF8A80 : 0xFFD94C4C; }
+    private int colLine() { return dark ? 0xFF263B32 : 0xFFE2EBE6; }
+    private int colChip() { return dark ? 0xFF1D3028 : 0xFFECF5F0; }
+    private int colHt() { return dark ? 0xFFF2C879 : 0xFF9A6A18; }
 
     /* ---------------------------------------------------------------- construccion */
 
@@ -190,16 +190,36 @@ public class MainActivity extends Activity {
 
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        headerTitle = tv("Marcador Elite", 18, colText(), true);
+        headerTitle = tv("Partidos de hoy", 18, colText(), true);
         headerSub = tv("", 12, colSub(), false);
         titles.addView(headerTitle);
         titles.addView(headerSub);
 
+        TextView refresh = tv("\u21BB", 25, colAccent(), true);
+        refresh.setGravity(Gravity.CENTER);
+        refresh.setPadding(dp(12), dp(4), dp(8), dp(4));
+        refresh.setOnClickListener(v -> reload());
         header.addView(burger);
         header.addView(titles, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        header.addView(refresh);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        final float[] pullStart = {-1f};
+        scroll.setOnTouchListener((v, event) -> {
+            if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                pullStart[0] = event.getY();
+            } else if (event.getAction() == android.view.MotionEvent.ACTION_UP) {
+                if (pullStart[0] >= 0 && scroll.getScrollY() == 0
+                    && event.getY() - pullStart[0] > dp(88)) {
+                    reload();
+                }
+                pullStart[0] = -1f;
+            } else if (event.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
+                pullStart[0] = -1f;
+            }
+            return false;
+        });
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(10), dp(10), dp(10), dp(28));
@@ -213,6 +233,10 @@ public class MainActivity extends Activity {
         drawerOpen = false;
         buildDrawer();
         setContentView(root);
+    }
+
+    private String currentScreenTitle() {
+        return "results".equals(screen) ? "Resultados" : "Partidos de hoy";
     }
 
     private void buildDrawer() {
@@ -236,9 +260,9 @@ public class MainActivity extends Activity {
         drawerPanel.setLayoutParams(plp);
         drawerPanel.setTranslationX(-drawerWidthPx);
 
-        TextView brand = tv("Marcador Elite", 20, colText(), true);
+        TextView brand = tv(currentScreenTitle(), 20, colText(), true);
         brand.setPadding(dp(20), dp(6), dp(20), dp(2));
-        TextView brandSub = tv("Menu", 12, colSub(), false);
+        TextView brandSub = tv("Navegación", 12, colSub(), false);
         brandSub.setPadding(dp(20), 0, dp(20), dp(18));
 
         drawerPanel.addView(brand);
@@ -254,10 +278,6 @@ public class MainActivity extends Activity {
             screen = "results";
             resultsDate = null;
             render();
-        }));
-        drawerPanel.addView(drawerItem("Actualizar", () -> {
-            toggleDrawer(false);
-            reload();
         }));
         drawerPanel.addView(drawerItem("Tema claro / oscuro", () -> {
             toggleDrawer(false);
@@ -320,7 +340,7 @@ public class MainActivity extends Activity {
                 renderHistory();
             }
         } else {
-            headerTitle.setText("Marcador Elite");
+            headerTitle.setText("Partidos de hoy");
             if (todayJson == null) {
                 loadToday();
             } else {

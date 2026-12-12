@@ -196,13 +196,26 @@ public class MainActivity extends Activity {
         titles.addView(headerTitle);
         titles.addView(headerSub);
 
-        TextView refresh = tv("\u21BB", 25, colAccent(), true);
+        TextView refresh = tv("\u21BB", 24, colAccent(), true);
         refresh.setGravity(Gravity.CENTER);
-        refresh.setPadding(dp(12), dp(4), dp(8), dp(4));
+        refresh.setPadding(dp(10), dp(4), dp(10), dp(4));
         refresh.setOnClickListener(v -> reload());
+
+        // Boton compacto sol/luna, al estilo Telegram.
+        TextView themeButton = tv(dark ? "\u263E" : "\u2600", 23, colAccent(), true);
+        themeButton.setGravity(Gravity.CENTER);
+        themeButton.setPadding(dp(10), dp(4), dp(10), dp(4));
+        GradientDrawable themeBg = new GradientDrawable();
+        themeBg.setShape(GradientDrawable.OVAL);
+        themeBg.setColor(colChip());
+        themeButton.setBackground(themeBg);
+        themeButton.setOnClickListener(v -> toggleTheme());
         header.addView(burger);
         header.addView(titles, new LinearLayout.LayoutParams(0, WRAP, 1f));
         header.addView(refresh);
+        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        themeLp.leftMargin = dp(6);
+        header.addView(themeButton, themeLp);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -237,7 +250,7 @@ public class MainActivity extends Activity {
     }
 
     private String currentScreenTitle() {
-        return "results".equals(screen) ? "Resultados" : "Partidos de hoy";
+        return "results".equals(screen) ? "Historial" : "Partidos de hoy";
     }
 
     private void buildDrawer() {
@@ -274,15 +287,11 @@ public class MainActivity extends Activity {
             resultsDate = null;
             render();
         }));
-        drawerPanel.addView(drawerItem("Resultados", () -> {
+        drawerPanel.addView(drawerItem("Historial", () -> {
             toggleDrawer(false);
             screen = "results";
             resultsDate = null;
             render();
-        }));
-        drawerPanel.addView(drawerItem("Tema claro / oscuro", () -> {
-            toggleDrawer(false);
-            toggleTheme();
         }));
 
         drawerOverlay.addView(drawerScrim);

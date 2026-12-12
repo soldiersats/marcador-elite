@@ -5,6 +5,9 @@ import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -201,14 +204,13 @@ public class MainActivity extends Activity {
         refresh.setPadding(dp(10), dp(4), dp(10), dp(4));
         refresh.setOnClickListener(v -> reload());
 
-        // Boton compacto sol/luna, al estilo Telegram.
-        TextView themeButton = tv(dark ? "\u263E" : "\u2600", 23, colAccent(), true);
-        themeButton.setGravity(Gravity.CENTER);
-        themeButton.setPadding(dp(10), dp(4), dp(10), dp(4));
+        // Icono vectorial dibujado: sol con rayos o luna creciente de trazo fino.
+        ThemeToggleView themeButton = new ThemeToggleView();
         GradientDrawable themeBg = new GradientDrawable();
         themeBg.setShape(GradientDrawable.OVAL);
         themeBg.setColor(colChip());
         themeButton.setBackground(themeBg);
+        themeButton.setContentDescription(dark ? "Cambiar a tema claro" : "Cambiar a tema oscuro");
         themeButton.setOnClickListener(v -> toggleTheme());
         header.addView(burger);
         header.addView(titles, new LinearLayout.LayoutParams(0, WRAP, 1f));
@@ -319,6 +321,49 @@ public class MainActivity extends Activity {
             drawerPanel.animate().translationX(-drawerWidthPx).setDuration(180).start();
             drawerScrim.animate().alpha(0f).setDuration(180)
                 .withEndAction(() -> drawerOverlay.setVisibility(View.GONE)).start();
+        }
+    }
+
+    /** Icono limpio de tema: sol geométrico y luna creciente, sin glifos tipográficos. */
+    private class ThemeToggleView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ThemeToggleView() {
+            super(MainActivity.this);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float unit = dp(1);
+            p.setColor(colAccent());
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(2));
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+
+            if (!dark) {
+                canvas.drawCircle(cx, cy, 6.2f * unit, p);
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.PI * i / 4.0;
+                    float x1 = cx + 10f * unit * (float)Math.cos(a);
+                    float y1 = cy + 10f * unit * (float)Math.sin(a);
+                    float x2 = cx + 13f * unit * (float)Math.cos(a);
+                    float y2 = cy + 13f * unit * (float)Math.sin(a);
+                    canvas.drawLine(x1, y1, x2, y2, p);
+                }
+            } else {
+                Path moon = new Path();
+                moon.moveTo(cx + 5.8f * unit, cy - 10f * unit);
+                moon.cubicTo(cx - 7.5f * unit, cy - 9f * unit,
+                    cx - 8.5f * unit, cy + 8.5f * unit,
+                    cx + 5.8f * unit, cy + 10f * unit);
+                moon.cubicTo(cx - 1.2f * unit, cy + 4.8f * unit,
+                    cx - 1.2f * unit, cy - 4.8f * unit,
+                    cx + 5.8f * unit, cy - 10f * unit);
+                canvas.drawPath(moon, p);
+            }
         }
     }
 

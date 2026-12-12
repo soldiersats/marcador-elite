@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
 
     private FrameLayout drawerOverlay;
     private LinearLayout drawerPanel;
+    private TextView drawerTitle;
     private View drawerScrim;
     private boolean drawerOpen;
     private int drawerWidthPx;
@@ -260,12 +261,12 @@ public class MainActivity extends Activity {
         drawerPanel.setLayoutParams(plp);
         drawerPanel.setTranslationX(-drawerWidthPx);
 
-        TextView brand = tv(currentScreenTitle(), 20, colText(), true);
-        brand.setPadding(dp(20), dp(6), dp(20), dp(2));
+        drawerTitle = tv(currentScreenTitle(), 20, colText(), true);
+        drawerTitle.setPadding(dp(20), dp(6), dp(20), dp(2));
         TextView brandSub = tv("Navegación", 12, colSub(), false);
         brandSub.setPadding(dp(20), 0, dp(20), dp(18));
 
-        drawerPanel.addView(brand);
+        drawerPanel.addView(drawerTitle);
         drawerPanel.addView(brandSub);
         drawerPanel.addView(drawerItem("Partidos de hoy", () -> {
             toggleDrawer(false);
@@ -330,6 +331,7 @@ public class MainActivity extends Activity {
 
     private void render() {
         body.removeAllViews();
+        if (drawerTitle != null) drawerTitle.setText(currentScreenTitle());
         if ("results".equals(screen)) {
             headerTitle.setText("Resultados");
             if (resultsDate != null) {
